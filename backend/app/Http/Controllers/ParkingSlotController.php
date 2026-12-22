@@ -15,7 +15,10 @@ class ParkingSlotController extends Controller
     public function index(): JsonResponse
     {
         $now = now();
-        $slots = ParkingSlot::with(['device'])->orderBy('slot_code')->get();
+        $slots = ParkingSlot::with(['device'])
+            ->whereIn('slot_code', ['A01', 'A02'])
+            ->orderBy('slot_code')
+            ->get();
 
         $data = $slots->map(function ($slot) use ($now) {
             // Public consumers may see availability, never reservation or vehicle identity.
@@ -64,7 +67,7 @@ class ParkingSlotController extends Controller
      */
     public function show($id): JsonResponse
     {
-        $slot = ParkingSlot::find($id);
+        $slot = ParkingSlot::whereIn('slot_code', ['A01', 'A02'])->find($id);
 
         if (!$slot) {
             return response()->json([

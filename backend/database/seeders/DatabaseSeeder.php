@@ -60,8 +60,6 @@ class DatabaseSeeder extends Seeder
         $slots = [
             ['code' => 'A01', 'channel' => 'CH_1'],
             ['code' => 'A02', 'channel' => 'CH_2'],
-            ['code' => 'A03', 'channel' => 'CH_3'],
-            ['code' => 'A04', 'channel' => 'CH_4'],
         ];
 
         foreach ($slots as $slot) {

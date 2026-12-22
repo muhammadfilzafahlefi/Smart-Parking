@@ -39,7 +39,9 @@ class SmartParkingApiTest extends TestCase
                     'summary' => ['total', 'occupied', 'empty', 'reserved', 'available'],
                     'updated_at',
                 ],
-            ]);
+            ])
+            ->assertJsonCount(2, 'data.slots')
+            ->assertJsonPath('data.summary.total', 2);
     }
 
     public function test_payment_upload_is_disabled_until_a_real_bank_account_is_configured(): void
@@ -255,6 +257,31 @@ class SmartParkingApiTest extends TestCase
             ->assertJsonMissingPath('data.active_reservation');
     }
 
+    public function test_legacy_slots_are_not_exposed_or_bookable(): void
+    {
+        $user = User::where('role', 'user')->first();
+        $legacySlot = ParkingSlot::create([
+            'device_id' => IotDevice::firstOrFail()->id,
+            'slot_code' => 'A03',
+            'sensor_channel' => 'CH_3',
+            'physical_status' => 'empty',
+        ]);
+
+        $this->getJson('/api/parking-slots')
+            ->assertOk()
+            ->assertJsonCount(2, 'data.slots');
+        $this->getJson("/api/parking-slots/{$legacySlot->id}")
+            ->assertNotFound();
+
+        $this->actingAs($user, 'sanctum')->postJson('/api/reservations', [
+            'parking_slot_id' => $legacySlot->id,
+            'vehicle_plate' => 'B 1234 LEGACY',
+            'start_time' => now()->addHour()->format('Y-m-d H:i:s'),
+            'end_time' => now()->addHours(2)->format('Y-m-d H:i:s'),
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['parking_slot_id']);
+    }
+
     /**
      * Test User and Admin Authentication
      */
@@ -417,7 +444,7 @@ class SmartParkingApiTest extends TestCase
     public function test_arrival_confirmation_requires_an_approved_payment(): void
     {
         $user = User::where('role', 'user')->first();
-        $slot = ParkingSlot::where('slot_code', 'A03')->first();
+        $slot = ParkingSlot::where('slot_code', 'A02')->first();
         $reservationResponse = $this->actingAs($user, 'sanctum')->postJson('/api/reservations', [
             'parking_slot_id' => $slot->id,
             'vehicle_plate' => 'B 5555 UNPAID',
@@ -430,7 +457,7 @@ class SmartParkingApiTest extends TestCase
             ->postJson('/api/iot/sensor-update', [
                 'device_id' => 'ESP32_PARKING_01',
                 'slots' => [[
-                    'slot_code' => 'A03',
+                    'slot_code' => 'A02',
                     'sensor_value' => 1000,
                     'status' => 'occupied',
                 ]],

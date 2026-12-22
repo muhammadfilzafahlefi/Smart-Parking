@@ -62,6 +62,11 @@ class ReservationController extends Controller
         $reservation = DB::transaction(function () use ($user, $validated, $startTime, $endTime, $totalPrice, $vehiclePlate) {
             // Lock slot record
             $slot = ParkingSlot::lockForUpdate()->find($validated['parking_slot_id']);
+            if (!$slot || !in_array($slot->slot_code, ['A01', 'A02'], true)) {
+                throw ValidationException::withMessages([
+                    'parking_slot_id' => ['Slot parkir tidak tersedia. Pilih A01 atau A02.'],
+                ]);
+            }
 
             // Conflict check: existing overlapping reservations that are not cancelled/rejected/expired
             $conflict = Reservation::where('parking_slot_id', $slot->id)

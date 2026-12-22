@@ -19,8 +19,8 @@ class IoTController extends Controller
     public function sensorUpdate(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'slots' => 'required|array|min:1|max:4',
-            'slots.*.slot_code' => 'required|string|exists:parking_slots,slot_code',
+            'slots' => 'required|array|min:1|max:2',
+            'slots.*.slot_code' => 'required|string|in:A01,A02|exists:parking_slots,slot_code',
             'slots.*.sensor_value' => 'required|integer|min:0|max:4095',
             'slots.*.status' => 'required|in:empty,occupied,unknown',
         ]);

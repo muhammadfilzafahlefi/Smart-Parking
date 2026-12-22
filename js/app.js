@@ -105,17 +105,16 @@ class SmartParkingApp {
       this.updateHeartbeatDisplay();
     }, 1000);
 
-    // 2. Sensor reading jitter every 3 seconds (simulates live ADC fluctuations)
+    // 2. Simulate distance readings only for the browser-local demo device.
     this.pollingInterval = setInterval(() => {
       const device = this.store.data.iot_devices[0];
-      if (device && device.status === 'online') {
+      if (device && device.status === 'online' && device.device_code === 'BROWSER_LOCAL') {
         this.store.data.parking_slots.forEach(slot => {
-          // slight random jitter: +/- 15 ADC units
-          const jitter = Math.floor(Math.random() * 30) - 15;
+          const jitter = Math.floor(Math.random() * 5) - 2;
           if (slot.is_occupied) {
-            slot.sensor_value = Math.max(900, Math.min(1350, slot.sensor_value + jitter));
+            slot.sensor_value = Math.max(30, Math.min(75, slot.sensor_value + jitter));
           } else {
-            slot.sensor_value = Math.max(2950, Math.min(3450, slot.sensor_value + jitter));
+            slot.sensor_value = Math.max(100, Math.min(400, slot.sensor_value + jitter));
           }
           slot.last_detected_at = new Date().toISOString();
         });
@@ -145,7 +144,7 @@ class SmartParkingApp {
     this.store.data.parking_slots.forEach(slot => {
       const adcEl = document.getElementById(`adc-val-${slot.slot_code}`);
       if (adcEl) {
-        adcEl.textContent = `ADC: ${slot.sensor_value}`;
+        adcEl.textContent = `Jarak: ${slot.sensor_value} cm`;
       }
       const timeEl = document.getElementById(`time-val-${slot.slot_code}`);
       if (timeEl) {
@@ -352,7 +351,7 @@ class SmartParkingApp {
       { id: 'user-profile', label: 'Profil Saya', icon: 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z' }
     ] : [
       { id: 'admin-dashboard', label: 'Ringkasan Eksekutif', icon: 'M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z' },
-      { id: 'admin-slots', label: 'Monitoring 4 Slot (A01–A04)', icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z' },
+      { id: 'admin-slots', label: 'Monitoring 2 Slot (A01–A02)', icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z' },
       { id: 'admin-payments', label: 'Verifikasi Pembayaran', count: pendingPayCount, icon: 'M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z' },
       { id: 'admin-reservations', label: 'Manajemen Reservasi', icon: 'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z' },
       { id: 'admin-reports', label: 'Laporan Pendapatan', icon: 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z' },
@@ -466,7 +465,7 @@ class SmartParkingApp {
       'user-reservations': 'Riwayat & Transaksi',
       'user-profile': 'Profil Akun',
       'admin-dashboard': 'Overview',
-      'admin-slots': '4 Slot Telemetri',
+      'admin-slots': '2 Slot Telemetri',
       'admin-payments': 'Verifikasi Pembayaran',
       'admin-reservations': 'Manajemen Reservasi',
       'admin-reports': 'Laporan Finansial',
@@ -480,15 +479,15 @@ class SmartParkingApp {
   getViewHeading() {
     const headings = {
       'user-dashboard': 'Ringkasan Parkir & Reservasi Aktif',
-      'user-slots': 'Ketersediaan 4 Slot Parkir (A01–A04)',
+      'user-slots': 'Ketersediaan 2 Slot Parkir (A01–A02)',
       'user-reservations': 'Daftar Pemesanan & Pembayaran',
       'user-profile': 'Pengaturan Profil Pengguna',
       'admin-dashboard': 'Executive Precision meets IoT Telemetry',
-      'admin-slots': 'Monitoring Fisik Sensor Photodiode ESP32',
+      'admin-slots': 'Monitoring Sensor Ultrasonik ESP32',
       'admin-payments': 'Verifikasi Pembayaran Transfer Bank',
       'admin-reservations': 'Seluruh Data Reservasi Kendaraan',
       'admin-reports': 'Rekapitulasi Pendapatan Harian, Bulanan & Tahunan',
-      'admin-telemetry': 'Log Pembacaan Sensor ADC & Buzzer',
+      'admin-telemetry': 'Log Jarak Sensor & Buzzer',
       'admin-users': 'Manajemen Pengguna & Hak Akses',
       'admin-settings': 'Konfigurasi Parameter Sistem & Tarif'
     };
@@ -530,7 +529,7 @@ class SmartParkingApp {
       {
         label: 'Total Slot Parkir',
         val: '4',
-        sub: '4 Slot ESP32 DevKit V1',
+        sub: '2 slot dipantau ultrasonik',
         icon: '<svg class="w-5 h-5 text-emerald-800" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>',
         badge: 'Kapasitas Tetap',
         badgeColor: 'badge-emerald'
@@ -546,7 +545,7 @@ class SmartParkingApp {
       {
         label: 'Slot Terisi (Fisik)',
         val: occupiedCount.toString(),
-        sub: 'Terdeteksi di atas photodiode',
+        sub: 'Terdeteksi oleh sensor ultrasonik',
         icon: '<svg class="w-5 h-5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
         badge: 'Hijau (PRD)',
         badgeColor: 'badge-green'
@@ -578,7 +577,7 @@ class SmartParkingApp {
       {
         label: 'Tingkat Okupansi',
         val: `${occupancyRate}%`,
-        sub: `${occupiedCount} dari 4 slot terisi`,
+        sub: `${occupiedCount} dari ${slots.length} slot terisi`,
         icon: '<svg class="w-5 h-5 text-purple-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"/></svg>',
         badge: 'Utilisasi',
         badgeColor: 'badge-slate'
@@ -586,7 +585,7 @@ class SmartParkingApp {
       {
         label: 'Koneksi ESP32',
         val: esp32Status,
-        sub: 'Photodiode & Buzzer Ready',
+        sub: 'Ultrasonik, keypad & servo Ready',
         icon: '<svg class="w-5 h-5 text-teal-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0"/></svg>',
         badge: 'Telemetri',
         badgeColor: esp32Status === 'Online' ? 'badge-emerald' : 'badge-red'
@@ -616,7 +615,7 @@ class SmartParkingApp {
   }
 
   // =========================================================================
-  // VIEW: 4-SLOT VISUALIZATION GRID (PRD FR-PARK-003 & Design 5.2)
+  // VIEW: TWO-SLOT VISUALIZATION GRID (PRD FR-PARK-003 & Design 5.2)
   // Two Dimensions: Physical Status (Red = Empty, Green = Occupied) & Reservation Status
   // =========================================================================
   renderSlotVisualizer(interactive = true) {
@@ -629,9 +628,9 @@ class SmartParkingApp {
           <div>
             <div class="flex items-center gap-2">
               <span class="w-2.5 h-2.5 rounded-full bg-[#0F382C]"></span>
-              <h2 class="text-base lg:text-lg font-bold text-[#192A24]">Denah 4 Slot Parkir (A01 – A04)</h2>
+              <h2 class="text-base lg:text-lg font-bold text-[#192A24]">Denah 2 Slot Parkir (A01 – A02)</h2>
             </div>
-            <p class="text-xs text-[#5C6F67] mt-0.5">Representasi posisi fisik sensor photodiode & status reservasi real-time</p>
+            <p class="text-xs text-[#5C6F67] mt-0.5">Representasi status sensor jarak ultrasonik dan reservasi real-time</p>
           </div>
           
           <!-- Legend adhering strictly to PRD FR-PARK-003 -->
@@ -648,12 +647,17 @@ class SmartParkingApp {
           </div>
         </div>
 
-        <!-- 2x2 Grid Layout for Slots A01-A04 -->
+        <!-- Two-column grid for the two configured slots -->
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-5">
           ${slots.map(slot => {
             const isUnknown = slot.physical_status === 'unknown';
             const isOccupied = slot.is_occupied && !isUnknown;
             const isEmpty = !slot.is_occupied && !isUnknown;
+            const objectTypeLabel = {
+              vehicle: 'Mobil terdeteksi',
+              person: 'Manusia terdeteksi',
+              none: 'Tidak ada objek'
+            }[slot.object_type] || (isOccupied ? 'Mobil terdeteksi' : 'Tidak ada objek');
 
             // Find active/confirmed reservation for this slot
             const activeRes = reservations.find(r => 
@@ -685,15 +689,15 @@ class SmartParkingApp {
                         ${isUnknown ? 'SENSOR UNKNOWN' : isOccupied ? 'FISIK: TERISI' : 'FISIK: KOSONG'}
                       </span>
                       <span class="block text-[11px] opacity-80 mt-1 font-mono">
-                        ${isOccupied ? 'Mobil Terdeteksi' : 'Area Lapang Bebas'}
+                        ${objectTypeLabel}
                       </span>
                     </div>
                   </div>
 
-                  <!-- Telemetry ADC Pill -->
+                  <!-- Telemetry distance pill -->
                   <div class="text-right">
                     <span id="adc-val-${slot.slot_code}" class="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-white/70 border border-current">
-                      ADC: ${slot.sensor_value}
+                      Jarak: ${slot.sensor_value} cm
                     </span>
                     <span id="time-val-${slot.slot_code}" class="block text-[10px] opacity-75 mt-0.5">
                       12 detik lalu
@@ -741,7 +745,7 @@ class SmartParkingApp {
                       <button type="button" onclick="app.simulateSlotToggle('${slot.slot_code}')" class="flex-1 bg-white hover:bg-slate-100 text-[#0F382C] border border-[#D5D2C7] text-xs font-medium py-1.5 px-2 rounded-lg transition-colors text-center">
                         Simulasi ${slot.is_occupied ? 'Kosongkan' : 'Isi Mobil'}
                       </button>
-                      <button type="button" onclick="app.navigateTo('admin-telemetry')" class="p-1.5 text-[#5C6F67] hover:text-[#0F382C] bg-white border border-[#D5D2C7] rounded-lg" title="Lihat Log ADC">
+                      <button type="button" onclick="app.navigateTo('admin-telemetry')" class="p-1.5 text-[#5C6F67] hover:text-[#0F382C] bg-white border border-[#D5D2C7] rounded-lg" title="Lihat Log Sensor">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
                       </button>
                     </div>
@@ -760,7 +764,7 @@ class SmartParkingApp {
   // =========================================================================
   renderAvailabilityMeters() {
     const slots = this.store.getSlots();
-    const utilization = { 'A01': 75, 'A02': 90, 'A03': 30, 'A04': 60 };
+    const utilization = { 'A01': 75, 'A02': 90 };
 
     return `
       <div class="bg-white border border-[#E6E3D8] rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)] mb-6">
@@ -805,7 +809,7 @@ class SmartParkingApp {
             <span class="text-xs uppercase tracking-widest text-[#A2C7B8] font-mono font-semibold">Smart Parking Portal</span>
             <h2 class="text-xl lg:text-2xl font-bold tracking-tight mt-1">Selamat Datang, ${this.currentUser.name}</h2>
             <p class="text-xs lg:text-sm text-[#D1E0DA] mt-1 max-w-xl">
-              Pantau ketersediaan slot A01–A04 secara real-time melalui sensor photodiode ESP32 dan lakukan reservasi instan tanpa antre.
+              Pantau status sensor ultrasonik dan lakukan reservasi slot secara langsung.
             </p>
           </div>
           <div class="flex items-center gap-3">
@@ -864,7 +868,7 @@ class SmartParkingApp {
               </div>
               <div>
                 <span class="text-xs text-[#5C6F67] block">Slot Terpilih</span>
-                <span class="text-2xl font-extrabold font-mono text-emerald-800">Slot ${this.store.getSlotById(activeRes.parking_slot_id)?.slot_code}</span>
+                <span class="text-2xl font-extrabold font-mono text-emerald-800">Slot ${this.store.getSlotById(activeRes.parking_slot_id)?.slot_code || 'arsip'}</span>
               </div>
               <div>
                 <span class="text-xs text-[#5C6F67] block">Nomor Polisi</span>
@@ -879,7 +883,7 @@ class SmartParkingApp {
               <span class="text-xs text-[#5C6F67]">
                 ${activeRes.status === 'active' 
                   ? 'Kendaraan telah diverifikasi. Klik Selesaikan Parkir saat keluar.' 
-                  : 'Bawa kendaraan ke slot yang ditentukan. Pop-up konfirmasi akan muncul otomatis saat sensor photodiode mendeteksi mobil.'}
+                  : 'Bawa kendaraan ke slot yang ditentukan. Pop-up konfirmasi muncul otomatis saat sensor ultrasonik mendeteksi kendaraan.'}
               </span>
               <div class="flex items-center gap-2">
                 <button type="button" onclick="app.showEticketModal(${activeRes.id})" class="bg-[#FAF8F5] hover:bg-[#F4F2EB] text-[#0F382C] border border-[#D5D2C7] text-xs font-medium px-3 py-1.5 rounded-lg transition-colors">
@@ -923,7 +927,7 @@ class SmartParkingApp {
               </h4>
               <p>• Tarif flat: <strong>Rp 5.000 / jam</strong>.</p>
               <p>• Indikator Merah pada website menandakan slot kosong secara fisik.</p>
-              <p>• Indikator Hijau menandakan sensor photodiode terhalang kendaraan.</p>
+              <p>• Indikator hijau menandakan jarak ultrasonik berada di bawah ambang deteksi.</p>
               <p>• Saat mobil tiba di slot, pop-up konfirmasi wajib dikonfirmasi melalui dashboard ini.</p>
             </div>
           </div>
@@ -941,7 +945,7 @@ class SmartParkingApp {
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 class="text-lg font-bold text-[#192A24]">Ketersediaan & Denah Slot Fisik</h2>
-            <p class="text-xs text-[#5C6F67]">Status telemetri 4 slot A01–A04 terhubung mikrokontroler ESP32</p>
+            <p class="text-xs text-[#5C6F67]">Dua slot dengan ultrasonik dan proximity terhubung ke ESP32</p>
           </div>
           <button type="button" onclick="app.openNewReservationModal()" class="bg-[#0F382C] hover:bg-[#164E3F] text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors shadow-sm">
             + Reservasi Baru
@@ -959,6 +963,7 @@ class SmartParkingApp {
                   <tr>
                     <th class="py-2.5 px-3">Slot</th>
                     <th class="py-2.5 px-3">Kode Booking</th>
+                    <th class="py-2.5 px-3">Kode Gerbang</th>
                     <th class="py-2.5 px-3">Plat Nomor</th>
                     <th class="py-2.5 px-3">Mulai</th>
                     <th class="py-2.5 px-3">Selesai</th>
@@ -968,8 +973,9 @@ class SmartParkingApp {
                 <tbody>
                   ${this.store.getReservations().filter(r => !['cancelled', 'rejected'].includes(r.status)).map(r => `
                     <tr>
-                      <td class="py-2.5 px-3 font-mono font-bold text-emerald-900">${this.store.getSlotById(r.parking_slot_id)?.slot_code}</td>
+                      <td class="py-2.5 px-3 font-mono font-bold text-emerald-900">${this.store.getSlotById(r.parking_slot_id)?.slot_code || 'Arsip'}</td>
                       <td class="py-2.5 px-3 font-mono">${r.reservation_code}</td>
+                      <td class="py-2.5 px-3 font-mono font-bold tracking-widest">${r.gate_access_code || '-'}</td>
                       <td class="py-2.5 px-3 font-mono font-semibold">${r.vehicle_plate}</td>
                       <td class="py-2.5 px-3 font-mono">${r.start_time.replace('T', ' ')}</td>
                       <td class="py-2.5 px-3 font-mono">${r.end_time.replace('T', ' ')}</td>
@@ -1175,8 +1181,8 @@ class SmartParkingApp {
       <div class="space-y-6">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 class="text-lg font-bold text-[#192A24]">Telemetri 4 Slot Fisik (A01–A04)</h2>
-            <p class="text-xs text-[#5C6F67]">Pendeteksian ADC Photodiode, riwayat transisi status, dan kontrol simulasi</p>
+            <h2 class="text-lg font-bold text-[#192A24]">Telemetri Slot Parkir (A01–A02)</h2>
+            <p class="text-xs text-[#5C6F67]">Tiap slot menggunakan satu sensor ultrasonik dan satu proximity untuk status objek.</p>
           </div>
           <button type="button" onclick="app.toggleSimulatorModal()" class="bg-[#0F382C] hover:bg-[#164E3F] text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors shadow-sm">
             Buka Kontrol Simulator Hardware
@@ -1194,7 +1200,7 @@ class SmartParkingApp {
                 <tr>
                   <th class="py-2.5 px-3">Waktu Pencatatan</th>
                   <th class="py-2.5 px-3">Slot ID</th>
-                  <th class="py-2.5 px-3">Nilai Raw ADC</th>
+                  <th class="py-2.5 px-3">Jarak (cm)</th>
                   <th class="py-2.5 px-3">Status Deteksi</th>
                   <th class="py-2.5 px-3">Buzzer ESP32</th>
                   <th class="py-2.5 px-3">Ambang Threshold</th>
@@ -1206,8 +1212,8 @@ class SmartParkingApp {
                   return `
                     <tr>
                       <td class="py-2.5 px-3 font-mono">${log.recorded_at}</td>
-                      <td class="py-2.5 px-3 font-mono font-bold text-emerald-900">Slot ${this.store.getSlotById(log.parking_slot_id)?.slot_code}</td>
-                      <td class="py-2.5 px-3 font-mono font-bold">${log.sensor_value}</td>
+                      <td class="py-2.5 px-3 font-mono font-bold text-emerald-900">Slot ${this.store.getSlotById(log.parking_slot_id)?.slot_code || 'arsip'}</td>
+                      <td class="py-2.5 px-3 font-mono font-bold">${Number(log.sensor_value) < 0 ? 'Tidak ada echo' : `${log.sensor_value} cm`}</td>
                       <td class="py-2.5 px-3">
                         <span class="${isOccupied ? 'badge-green' : 'badge-red'} font-mono text-[11px] font-bold px-2 py-0.5 rounded">
                           ${isOccupied ? 'OCCUPIED (Hijau)' : 'EMPTY (Merah)'}
@@ -1216,7 +1222,7 @@ class SmartParkingApp {
                       <td class="py-2.5 px-3 font-mono ${log.buzzer_state === 'active' ? 'text-amber-700 font-bold' : 'text-slate-400'}">
                         ${log.buzzer_state}
                       </td>
-                      <td class="py-2.5 px-3 font-mono text-slate-500">2000 ADC</td>
+                      <td class="py-2.5 px-3 font-mono text-slate-500">${this.store.data.settings.sensor_threshold} cm</td>
                     </tr>
                   `;
                 }).join('')}
@@ -1327,7 +1333,7 @@ class SmartParkingApp {
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 class="text-lg font-bold text-[#192A24]">Seluruh Transaksi Reservasi</h2>
-            <p class="text-xs text-[#5C6F67]">Data transaksi pemesanan 4 slot parkir, filter status, dan riwayat kedatangan</p>
+            <p class="text-xs text-[#5C6F67]">Data transaksi pemesanan pada dua slot parkir, filter status, dan riwayat kedatangan</p>
           </div>
           <div class="flex items-center gap-2">
             <span class="text-xs font-mono text-[#5C6F67]">Total: ${reservations.length} data</span>
@@ -1460,8 +1466,8 @@ class SmartParkingApp {
       <div class="space-y-6">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 class="text-lg font-bold text-[#192A24]">Telemetri IoT ESP32 & Photodiode Sensors</h2>
-            <p class="text-xs text-[#5C6F67]">Spesifikasi perangkat keras, IP Gateway, REST API, dan riwayat pembacaan ADC</p>
+            <h2 class="text-lg font-bold text-[#192A24]">Telemetri IoT ESP32 & Sensor Ultrasonik</h2>
+            <p class="text-xs text-[#5C6F67]">Spesifikasi perangkat keras, IP Gateway, REST API, dan riwayat jarak</p>
           </div>
           <button type="button" onclick="app.toggleSimulatorModal()" class="bg-[#0F382C] hover:bg-[#164E3F] text-white text-xs font-semibold px-4 py-2 rounded-lg transition-colors shadow-sm">
             Buka Panel Kontrol Simulator
@@ -1482,8 +1488,9 @@ class SmartParkingApp {
             <div class="text-[#5C6F67]">Heartbeat: ${device.heartbeat_interval}s interval</div>
           </div>
           <div class="bg-white border border-[#E6E3D8] rounded-xl p-4 text-xs space-y-1 font-mono">
-            <span class="text-[10px] uppercase text-[#5C6F67] block">Sensor Photodiode Terhubung</span>
-            <div class="text-sm font-bold text-[#192A24]">4 Channel ADC (A01-A04)</div>
+            <span class="text-[10px] uppercase text-[#5C6F67] block">Sensor Terhubung</span>
+            <div class="text-sm font-bold text-[#192A24]">2x Ultrasonik (A01-A02)</div>
+            <div class="text-[#5C6F67]">2x proximity (satu per slot) • keypad • servo gerbang</div>
             <div class="text-[#5C6F67]">Buzzer: Active High Piezo</div>
             <div class="text-[#5C6F67]">Protokol: HTTP POST JSON</div>
           </div>
@@ -1498,18 +1505,18 @@ class SmartParkingApp {
                 <tr>
                   <th class="py-2.5 px-3">Timestamp</th>
                   <th class="py-2.5 px-3">Kanal Slot</th>
-                  <th class="py-2.5 px-3">ADC Reading (0-4095)</th>
+                  <th class="py-2.5 px-3">Jarak (cm)</th>
                   <th class="py-2.5 px-3">Kondisi Fisik</th>
                   <th class="py-2.5 px-3">Indikator Buzzer</th>
-                  <th class="py-2.5 px-3">Interpretasi Optik</th>
+                  <th class="py-2.5 px-3">Interpretasi Jarak</th>
                 </tr>
               </thead>
               <tbody>
                 ${this.store.data.sensor_logs.map(log => `
                   <tr>
                     <td class="py-2 px-3 font-mono">${log.recorded_at}</td>
-                    <td class="py-2 px-3 font-mono font-bold text-emerald-950">Slot ${this.store.getSlotById(log.parking_slot_id)?.slot_code}</td>
-                    <td class="py-2 px-3 font-mono font-bold">${log.sensor_value}</td>
+                    <td class="py-2 px-3 font-mono font-bold text-emerald-950">Slot ${this.store.getSlotById(log.parking_slot_id)?.slot_code || 'arsip'}</td>
+                    <td class="py-2 px-3 font-mono font-bold">${Number(log.sensor_value) < 0 ? 'Tidak ada echo' : `${log.sensor_value} cm`}</td>
                     <td class="py-2 px-3">
                       <span class="${log.detected_status === 'occupied' ? 'badge-green' : 'badge-red'} font-mono text-[11px] font-bold px-2 py-0.5 rounded">
                         ${log.detected_status.toUpperCase()}
@@ -1519,7 +1526,7 @@ class SmartParkingApp {
                       ${log.buzzer_state}
                     </td>
                     <td class="py-2 px-3 text-[#5C6F67]">
-                      ${log.sensor_value < 2000 ? 'Cahaya terhalang mobil (Gelap)' : 'Cahaya normal bebas (Terang)'}
+                      ${log.detected_status === 'occupied' ? 'Kendaraan terdeteksi' : 'Slot kosong'}
                     </td>
                   </tr>
                 `).join('')}
@@ -1635,9 +1642,9 @@ class SmartParkingApp {
                 </div>
               </div>
               <div>
-                <label class="block text-xs font-medium text-[#192A24] mb-1">Threshold Sensor Photodiode (ADC)</label>
-                <input type="number" name="threshold" value="${s.sensor_threshold}" required class="w-full px-3 py-2 border border-[#D5D2C7] rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-[#0F382C]">
-                <span class="text-[10px] text-[#5C6F67] mt-0.5 block">&lt; Threshold = Terisi, &gt; Threshold = Kosong</span>
+                <label class="block text-xs font-medium text-[#192A24] mb-1">Ambang Deteksi Ultrasonik (cm)</label>
+                <input type="number" name="threshold" min="5" max="400" value="${s.sensor_threshold}" required class="w-full px-3 py-2 border border-[#D5D2C7] rounded-lg text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-[#0F382C]">
+                <span class="text-[10px] text-[#5C6F67] mt-0.5 block">Jarak di bawah ambang = terisi.</span>
               </div>
             </div>
 
@@ -1671,8 +1678,13 @@ class SmartParkingApp {
   }
 
   saveSettings(form) {
+    const sensorThreshold = Number(form.threshold.value);
+    if (!Number.isInteger(sensorThreshold) || sensorThreshold < 5 || sensorThreshold > 400) {
+      this.showToast('Ambang jarak sensor harus berupa bilangan bulat 5 sampai 400 cm.', 'danger');
+      return;
+    }
     this.store.data.settings.tariff_per_hour = Number(form.tariff.value);
-    this.store.data.settings.sensor_threshold = Number(form.threshold.value);
+    this.store.data.settings.sensor_threshold = sensorThreshold;
     this.store.data.settings.bank_name = form.bank_name.value;
     this.store.data.settings.bank_account_no = form.bank_acc.value;
     this.store.data.settings.bank_account_name = form.bank_holder.value;
@@ -1806,7 +1818,7 @@ class SmartParkingApp {
                 Sistem Reservasi & Monitoring Parkir Mobil Berbasis IoT
               </h1>
               <p class="text-base text-[#5C6F67] leading-relaxed">
-                Nikmati kemudahan memantau kondisi fisik 4 slot parkir (A01–A04) dengan sensor photodiode ESP32, reservasi slot secara online, pembayaran transfer bank, dan konfirmasi kedatangan otomatis.
+                Pantau jarak slot dengan sensor ultrasonik ESP32, reservasi daring, pembayaran simulasi, dan konfirmasi kedatangan otomatis.
               </p>
               <div class="flex flex-wrap items-center gap-3 pt-2">
                 <button type="button" onclick="app.setRole('user'); app.openNewReservationModal();" class="bg-[#0F382C] hover:bg-[#164E3F] text-white font-semibold text-sm px-6 py-3 rounded-xl transition-all shadow-md flex items-center gap-2">
@@ -1824,7 +1836,7 @@ class SmartParkingApp {
               <div class="flex items-center justify-between pb-3 mb-4 border-b border-[#E6E3D8]">
                 <div class="flex items-center gap-2">
                   <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping"></span>
-                  <h3 class="text-sm font-bold text-[#192A24]">Kondisi Fisik 4 Slot Parkir</h3>
+                  <h3 class="text-sm font-bold text-[#192A24]">Kondisi Fisik 2 Slot Parkir</h3>
                 </div>
                 <span class="text-xs font-mono text-[#5C6F67]">Live ESP32 Stream</span>
               </div>
@@ -1839,7 +1851,14 @@ class SmartParkingApp {
                       </span>
                     </div>
                     <div class="mt-3 text-[11px] font-mono opacity-80">
-                      ADC: ${s.sensor_value}
+                      Jarak: ${s.sensor_value} cm
+                    </div>
+                    <div class="text-[11px] font-semibold ${
+                      s.object_type === 'person' ? 'text-amber-700' :
+                      s.object_type === 'vehicle' ? 'text-emerald-700' : 'text-slate-600'
+                    }">
+                      ${s.object_type === 'person' ? 'Manusia terdeteksi' :
+                        s.object_type === 'vehicle' || s.is_occupied ? 'Mobil terdeteksi' : 'Tidak ada objek'}
                     </div>
                   </div>
                 `).join('')}
@@ -1866,9 +1885,9 @@ class SmartParkingApp {
                 <div class="w-10 h-10 rounded-xl bg-[#0F382C] text-white flex items-center justify-center">
                   <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                 </div>
-                <h3 class="text-base font-bold text-[#192A24]">Sensor Optik Photodiode</h3>
+                <h3 class="text-base font-bold text-[#192A24]">Sensor Ultrasonik & Proximity</h3>
                 <p class="text-xs text-[#5C6F67] leading-relaxed">
-                  Pendeteksian kendaraan berbasis intensitas cahaya analog pada 4 slot parkir independen dengan interval polling 2–3 detik.
+                  Tiap slot memakai satu sensor ultrasonik dan satu proximity untuk mendeteksi objek dan membantu membedakan mobil dari manusia. Gerbang hanya dibuka oleh kode reservasi valid melalui keypad.
                 </p>
               </div>
 
@@ -2042,7 +2061,7 @@ class SmartParkingApp {
           <!-- Per-Slot Vehicle Sensor Simulation -->
           <div class="p-4 rounded-xl bg-white border border-[#E6E3D8] space-y-3">
             <div class="flex items-center justify-between">
-              <span class="font-bold text-sm">Sensor Photodiode Slot (A01 - A04)</span>
+              <span class="font-bold text-sm">Simulasi Sensor Jarak Slot</span>
               <span class="text-[10px] font-mono text-[#5C6F67]">Klik untuk mengisi / mengosongkan</span>
             </div>
             <div class="grid grid-cols-2 gap-2.5">
@@ -2056,7 +2075,7 @@ class SmartParkingApp {
                       ${s.is_occupied ? '🟢 TERISI' : '🔴 KOSONG'}
                     </span>
                   </div>
-                  <span class="text-xs font-mono font-bold">${s.sensor_value} ADC</span>
+                  <span class="text-xs font-mono font-bold">${s.sensor_value} cm</span>
                 </button>
               `).join('')}
             </div>
@@ -2120,9 +2139,9 @@ class SmartParkingApp {
     const slot = this.store.getSlotByCode(slotCode);
     if (!slot) return;
     const newOccupied = !slot.is_occupied;
-    const newAdc = newOccupied ? 1120 : 3200;
-    this.store.updateSlotSensor(slotCode, newAdc, newOccupied);
-    this.showToast(`Slot ${slotCode} disimulasikan: ${newOccupied ? 'TERISI KENDARAAN (ADC: ' + newAdc + ')' : 'KOSONG (ADC: ' + newAdc + ')'}`, 'info');
+    const newDistance = newOccupied ? 45 : 320;
+    this.store.updateSlotSensor(slotCode, newDistance, newOccupied);
+    this.showToast(`Slot ${slotCode} disimulasikan: ${newOccupied ? 'TERISI KENDARAAN (' + newDistance + ' cm)' : 'KOSONG (' + newDistance + ' cm)'}`, 'info');
     this.render();
   }
 
@@ -2150,14 +2169,14 @@ class SmartParkingApp {
     }
 
     const slot = this.store.getSlotById(rsv.parking_slot_id);
-    this.store.updateSlotSensor(slot.slot_code, 1100, true);
+    this.store.updateSlotSensor(slot.slot_code, 45, true);
   }
 
   triggerSimulatedArrivalForReservation(resId) {
     const rsv = this.store.getReservationById(resId);
     if (!rsv) return;
     const slot = this.store.getSlotById(rsv.parking_slot_id);
-    this.store.updateSlotSensor(slot.slot_code, 1100, true);
+    this.store.updateSlotSensor(slot.slot_code, 45, true);
   }
 
   toggleAudioMute() {
@@ -2225,7 +2244,7 @@ class SmartParkingApp {
     priceDisplay.className = 'text-xs font-mono text-[#192A24]';
   }
 
-  handleReservationSubmit(e) {
+  async handleReservationSubmit(e) {
     e.preventDefault();
     const slotId = document.getElementById('res-slot-select').value;
     const plate = document.getElementById('res-vehicle-plate').value;
@@ -2241,8 +2260,21 @@ class SmartParkingApp {
         endTime: endTime
       });
 
+      let gateCodeStatus;
+      try {
+        const registered = await this.store.registerGateAccessCode(newRes);
+        gateCodeStatus = registered
+          ? 'Kode terdaftar pada keypad gerbang.'
+          : 'ESP32 belum terhubung; hubungkan perangkat agar kode dapat digunakan.';
+      } catch (gateError) {
+        gateCodeStatus = `Kode belum terdaftar di ESP32: ${gateError.message}`;
+      }
+
       document.getElementById('modal-new-reservation').close();
-      this.showToast(`Reservasi ${newRes.reservation_code} berhasil dibuat! Silakan transfer dan upload bukti pembayaran.`, 'success');
+      this.showToast(
+        `Reservasi ${newRes.reservation_code} berhasil. Kode gerbang: ${newRes.gate_access_code}. ${gateCodeStatus}`,
+        gateCodeStatus.startsWith('Kode terdaftar') ? 'success' : 'danger'
+      );
       this.openPaymentModal(newRes.id);
     } catch (err) {
       alert(err.message);

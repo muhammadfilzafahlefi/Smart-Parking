@@ -7,6 +7,75 @@ const AUTH_SESSION_KEY = 'SMART_PARKING_AUTH_SESSION';
 const AUTH_ADMIN_KEY = 'SMART_PARKING_AUTH_ADMIN_SESSION';
 const AUTH_USER_KEY = 'SMART_PARKING_AUTH_USER_SESSION';
 
+function generateGateAccessCode(reservations) {
+  const cryptoApi = globalThis.crypto;
+  if (!cryptoApi || typeof cryptoApi.getRandomValues !== 'function') {
+    throw new Error('Browser tidak mendukung pembuatan kode gerbang acak yang aman.');
+  }
+
+  const codeRange = 1000000;
+  const maxRandomValue = Math.floor(0x100000000 / codeRange) * codeRange;
+  const randomValue = new Uint32Array(1);
+
+  for (let attempt = 0; attempt < 100; attempt++) {
+    do {
+      cryptoApi.getRandomValues(randomValue);
+    } while (randomValue[0] >= maxRandomValue);
+
+    const code = String(randomValue[0] % codeRange).padStart(6, '0');
+    if (!reservations.some(reservation => reservation.gate_access_code === code)) {
+      return code;
+    }
+  }
+  throw new Error('Kode gerbang unik gagal dibuat. Silakan coba kembali.');
+}
+
+function normalizeSensorDistanceData(data) {
+  let changed = false;
+  const settings = data.settings || {};
+  const threshold = Number(settings.sensor_threshold);
+  if (!Number.isInteger(threshold) || threshold < 5 || threshold > 400) {
+    data.settings = { ...settings, sensor_threshold: 80 };
+    changed = true;
+  }
+
+  for (const slot of data.parking_slots || []) {
+    const value = Number(slot.sensor_value);
+    if (Number.isFinite(value) && (value === 0 || value > 400)) {
+      slot.sensor_value = -1;
+      changed = true;
+    }
+  }
+  for (const log of data.sensor_logs || []) {
+    const value = Number(log.sensor_value);
+    if (Number.isFinite(value) && (value === 0 || value > 400)) {
+      log.sensor_value = -1;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function normalizeParkingSlots(data) {
+  const supportedSlots = new Set(['A01', 'A02']);
+  const slots = (data.parking_slots || []).filter(slot =>
+    supportedSlots.has(slot.slot_code)
+  );
+  let changed = slots.length !== (data.parking_slots || []).length;
+  if (slots.some(slot => !slot.object_type)) changed = true;
+  data.parking_slots = slots.map(slot => ({
+    ...slot,
+    object_type: slot.object_type || (slot.is_occupied ? 'vehicle' : 'none')
+  }));
+  for (const device of data.iot_devices || []) {
+    if (JSON.stringify(device.monitored_slots || []) !== JSON.stringify(['A01', 'A02'])) {
+      changed = true;
+    }
+    device.monitored_slots = ['A01', 'A02'];
+  }
+  return changed;
+}
+
 const INITIAL_DB = {
   users: [
     { id: 1, name: "Administrator Smart Parking", email: "admin@smartparking.id", password: "admin123", phone: "081234567890", role: "admin", created_at: "2026-11-01 08:00:00" },
@@ -26,14 +95,12 @@ const INITIAL_DB = {
       status: "offline",
       last_seen_at: null,
       heartbeat_interval: 30,
-      monitored_slots: ["A01", "A02", "A03", "A04"]
+      monitored_slots: ["A01", "A02"]
     }
   ],
   parking_slots: [
-    { id: 1, slot_code: "A01", sensor_value: 3200, is_occupied: false, physical_status: "empty", last_detected_at: new Date(Date.now() - 12000).toISOString() },
-    { id: 2, slot_code: "A02", sensor_value: 1150, is_occupied: true, physical_status: "occupied", last_detected_at: new Date(Date.now() - 4000).toISOString() },
-    { id: 3, slot_code: "A03", sensor_value: 3100, is_occupied: false, physical_status: "empty", last_detected_at: new Date(Date.now() - 25000).toISOString() },
-    { id: 4, slot_code: "A04", sensor_value: 1080, is_occupied: true, physical_status: "occupied", last_detected_at: new Date(Date.now() - 8000).toISOString() }
+    { id: 1, slot_code: "A01", sensor_value: 320, is_occupied: false, physical_status: "empty", object_type: "none", last_detected_at: new Date(Date.now() - 12000).toISOString() },
+    { id: 2, slot_code: "A02", sensor_value: 45, is_occupied: true, physical_status: "occupied", object_type: "vehicle", last_detected_at: new Date(Date.now() - 4000).toISOString() }
   ],
   reservations: [
     {
@@ -66,7 +133,7 @@ const INITIAL_DB = {
       id: 3,
       reservation_code: "RSV-20261110-0003",
       user_id: 4,
-      parking_slot_id: 4,
+      parking_slot_id: 2,
       vehicle_plate: "B 9999 PRO",
       start_time: "2026-11-10T10:00",
       end_time: "2026-11-10T14:00",
@@ -79,7 +146,7 @@ const INITIAL_DB = {
       id: 4,
       reservation_code: "RSV-20261110-0004",
       user_id: 2,
-      parking_slot_id: 3,
+      parking_slot_id: 1,
       vehicle_plate: "B 1234 XYZ",
       start_time: "2026-11-10T20:00",
       end_time: "2026-11-10T22:00",
@@ -106,7 +173,7 @@ const INITIAL_DB = {
       id: 6,
       reservation_code: "RSV-20261108-0008",
       user_id: 4,
-      parking_slot_id: 3,
+      parking_slot_id: 1,
       vehicle_plate: "B 9999 PRO",
       start_time: "2026-11-08T13:00",
       end_time: "2026-11-08T17:00",
@@ -191,10 +258,10 @@ const INITIAL_DB = {
     }
   ],
   sensor_logs: [
-    { id: 1, parking_slot_id: 2, sensor_value: 1150, detected_status: "occupied", buzzer_state: "active", recorded_at: "2026-11-10 14:04:10" },
-    { id: 2, parking_slot_id: 4, sensor_value: 1080, detected_status: "occupied", buzzer_state: "active", recorded_at: "2026-11-10 12:01:45" },
-    { id: 3, parking_slot_id: 1, sensor_value: 3200, detected_status: "empty", buzzer_state: "off", recorded_at: "2026-11-10 16:10:02" },
-    { id: 4, parking_slot_id: 3, sensor_value: 3100, detected_status: "empty", buzzer_state: "off", recorded_at: "2026-11-10 16:15:30" }
+    { id: 1, parking_slot_id: 2, sensor_value: 45, detected_status: "occupied", buzzer_state: "active", recorded_at: "2026-11-10 14:04:10" },
+    { id: 2, parking_slot_id: 2, sensor_value: 40, detected_status: "occupied", buzzer_state: "active", recorded_at: "2026-11-10 12:01:45" },
+    { id: 3, parking_slot_id: 1, sensor_value: 320, detected_status: "empty", buzzer_state: "off", recorded_at: "2026-11-10 16:10:02" },
+    { id: 4, parking_slot_id: 1, sensor_value: 310, detected_status: "empty", buzzer_state: "off", recorded_at: "2026-11-10 16:15:30" }
   ],
   parking_sessions: [
     { id: 1, reservation_id: 1, check_in: "2026-11-10 14:05:22", check_out: null, status: "active", created_at: "2026-11-10 14:05:22" },
@@ -202,14 +269,14 @@ const INITIAL_DB = {
   ],
   arrival_verifications: [
     { id: 1, reservation_id: 1, parking_slot_id: 2, detected_at: "2026-11-10 14:04:10", confirmed_by: 2, confirmed_at: "2026-11-10 14:05:22", status: "confirmed" },
-    { id: 2, reservation_id: 3, parking_slot_id: 4, detected_at: "2026-11-10 10:01:00", confirmed_by: 4, confirmed_at: "2026-11-10 10:04:12", status: "confirmed" }
+    { id: 2, reservation_id: 3, parking_slot_id: 2, detected_at: "2026-11-10 10:01:00", confirmed_by: 4, confirmed_at: "2026-11-10 10:04:12", status: "confirmed" }
   ],
   settings: {
     tariff_per_hour: 5000,
     bank_name: "Bank Central Asia (BCA)",
     bank_account_no: "",
     bank_account_name: "",
-    sensor_threshold: 2000,
+    sensor_threshold: 80,
     heartbeat_interval: 30,
     currency: "IDR"
   },
@@ -231,6 +298,11 @@ class SmartParkingStore {
   constructor() {
     this._hadPersistedLocalStore = false;
     this.data = this.load();
+    const sensorsMigrated = normalizeSensorDistanceData(this.data);
+    const slotsMigrated = normalizeParkingSlots(this.data);
+    if (sensorsMigrated || slotsMigrated) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+    }
     this.initHardwareBridge();
     this.initCentralSync();
     window.addEventListener('storage', event => {
@@ -265,6 +337,7 @@ class SmartParkingStore {
           parsed.arrival_verifications ||= [];
           parsed.parking_sessions ||= [];
           parsed.bank_info ||= defaults.bank_info;
+          parsed.settings = { ...defaults.settings, ...parsed.settings };
           return parsed;
         }
         console.warn('Stored data is missing expected keys, re-initializing.');
@@ -347,6 +420,7 @@ class SmartParkingStore {
     slot.sensor_value = sensorValue;
     slot.is_occupied = isOccupied;
     slot.physical_status = isOccupied ? 'occupied' : 'empty';
+    slot.object_type = isOccupied ? 'vehicle' : 'none';
     slot.last_detected_at = new Date().toISOString();
 
     // Log the change
@@ -453,6 +527,7 @@ class SmartParkingStore {
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const randNum = String(Math.floor(1000 + Math.random() * 9000));
     const reservationCode = `RSV-${dateStr}-${randNum}`;
+    const gateAccessCode = generateGateAccessCode(this.data.reservations);
 
     const deletedIds = Array.isArray(this.data.deleted_reservation_ids)
       ? this.data.deleted_reservation_ids
@@ -465,6 +540,7 @@ class SmartParkingStore {
     const reservation = {
       id: newResId,
       reservation_code: reservationCode,
+      gate_access_code: gateAccessCode,
       user_id: Number(userId),
       parking_slot_id: Number(slotId),
       vehicle_plate: vehiclePlate.toUpperCase().trim(),
@@ -1071,9 +1147,10 @@ class SmartParkingStore {
     // 4. Set slot physical status to empty (inline, without separate save)
     const slot = this.getSlotById(rsv.parking_slot_id);
     if (slot) {
-      slot.sensor_value = 3200;
+      slot.sensor_value = 320;
       slot.is_occupied = false;
       slot.physical_status = 'empty';
+      slot.object_type = 'none';
       slot.last_detected_at = checkoutAt;
     }
   }
@@ -1400,32 +1477,55 @@ class SmartParkingStore {
     try {
       const data = await this.fetchESP32Status();
       const device = this.data.iot_devices[0] || {};
+      const monitoredSlots = data.slots.map(slot => slot.slot_code);
+      const thresholdFromDevice = Number(data.threshold_cm);
+      const hasValidDeviceThreshold =
+        Number.isInteger(thresholdFromDevice) &&
+        thresholdFromDevice >= 5 &&
+        thresholdFromDevice <= 400;
+      const thresholdNeedsSync = hasValidDeviceThreshold &&
+        Number(this.data.settings.sensor_threshold) !== thresholdFromDevice;
       const deviceNeedsSync = device.status !== 'online' ||
         device.ip_address !== (data.ip_address || this.getESP32IP()) ||
-        device.firmware_version !== (data.firmware_version || device.firmware_version);
+        device.firmware_version !== (data.firmware_version || device.firmware_version) ||
+        JSON.stringify(device.monitored_slots || []) !== JSON.stringify(monitoredSlots);
       Object.assign(device, {
         device_code: data.device_code || 'ESP32_PARKING_01',
         ip_address: data.ip_address || this.getESP32IP(),
         firmware_version: data.firmware_version || device.firmware_version,
         status: 'online',
+        threshold_cm: hasValidDeviceThreshold
+          ? thresholdFromDevice
+          : device.threshold_cm,
         last_seen_at: new Date().toISOString(),
+        monitored_slots: monitoredSlots,
         rssi: data.rssi
       });
       this.data.iot_devices[0] = device;
-      let shouldSyncBackend = deviceNeedsSync;
+      if (hasValidDeviceThreshold) {
+        this.data.settings.sensor_threshold = thresholdFromDevice;
+      }
+      let shouldSyncBackend = deviceNeedsSync || thresholdNeedsSync;
 
       for (const espSlot of data.slots) {
         const slot = this.getSlotByCode(espSlot.slot_code);
         if (!slot || typeof espSlot.is_occupied !== 'boolean') continue;
         const wasOccupied = slot.is_occupied;
         const previousPhysicalStatus = slot.physical_status;
+        const previousObjectType = slot.object_type;
         const newPhysicalStatus = espSlot.physical_status ||
           (espSlot.is_occupied ? 'occupied' : 'empty');
+        const newObjectType = ['vehicle', 'person', 'none'].includes(espSlot.object_type)
+          ? espSlot.object_type
+          : espSlot.is_occupied ? 'vehicle' : 'none';
         slot.sensor_value = Number(espSlot.sensor_value);
         slot.is_occupied = espSlot.is_occupied;
         slot.physical_status = newPhysicalStatus;
+        slot.object_type = newObjectType;
         slot.last_detected_at = new Date().toISOString();
-        if (wasOccupied !== slot.is_occupied || previousPhysicalStatus !== newPhysicalStatus) {
+        if (wasOccupied !== slot.is_occupied ||
+            previousPhysicalStatus !== newPhysicalStatus ||
+            previousObjectType !== newObjectType) {
           shouldSyncBackend = true;
         }
         if (wasOccupied !== slot.is_occupied) {
@@ -1513,16 +1613,36 @@ class SmartParkingStore {
     return true;
   }
 
+  async registerGateAccessCode(reservation) {
+    if (!reservation || !/^\d{6}$/.test(reservation.gate_access_code || '')) {
+      throw new Error('Kode akses reservasi tidak valid.');
+    }
+    const ip = this.getESP32IP();
+    if (!ip) return false;
+
+    const response = await fetch(`http://${ip}/api/gate/code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: reservation.gate_access_code }),
+      signal: AbortSignal.timeout(3000)
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result?.message || `ESP32 menolak kode gerbang (HTTP ${response.status}).`);
+    }
+    return true;
+  }
+
   /**
-   * Update threshold ADC sensor pada ESP32 melalui REST API.
-   * @param {number} threshold - Nilai ambang batas ADC (default 2000)
+   * Update jarak deteksi slot dalam sentimeter pada ESP32.
+   * @param {number} threshold - Jarak deteksi dalam cm (default 80)
    */
   async updateESP32Threshold(threshold) {
     const ip = this.getESP32IP();
     if (!ip) throw new Error('Hubungkan ke ESP32 terlebih dahulu.');
     const value = Number(threshold);
-    if (!Number.isInteger(value) || value < 0 || value > 4095) {
-      throw new Error('Threshold harus bilangan bulat 0 sampai 4095.');
+    if (!Number.isInteger(value) || value < 5 || value > 400) {
+      throw new Error('Jarak deteksi harus bilangan bulat 5 sampai 400 cm.');
     }
     const response = await fetch(`http://${ip}/api/threshold`, {
       method: 'POST',
@@ -1532,6 +1652,7 @@ class SmartParkingStore {
     });
     if (!response.ok) throw new Error(`ESP32 menolak threshold (HTTP ${response.status}).`);
     this.data.settings.sensor_threshold = value;
+    if (this.data.iot_devices[0]) this.data.iot_devices[0].threshold_cm = value;
     this.save();
     return true;
   }
@@ -1667,6 +1788,8 @@ class SmartParkingStore {
       }
 
       const serverStore = json.data;
+      normalizeSensorDistanceData(serverStore);
+      normalizeParkingSlots(serverStore);
       let hasChanges = false;
 
       // 1. Sync discovered ESP32 IP
@@ -1690,6 +1813,8 @@ class SmartParkingStore {
             : { ...serverStore };
           this.data.payment_verification_alerts ||= [];
           this.data.arrival_identity_reports ||= [];
+          normalizeSensorDistanceData(this.data);
+          normalizeParkingSlots(this.data);
           // Restore any locally-confirmed arrivals to avoid re-triggering arrival modal
           if (prevConfirmedRsvIds.size > 0) {
             this.data.pending_arrivals = (this.data.pending_arrivals || []).filter(item => {
@@ -1716,14 +1841,18 @@ class SmartParkingStore {
             const prevVal = localSlot.sensor_value;
             const newOccupied = !!srvSlot.is_occupied;
             const newVal = srvSlot.sensor_value;
+            const newObjectType = srvSlot.object_type || (newOccupied ? 'vehicle' : 'none');
 
-            if (prevOccupied !== newOccupied || Math.abs(prevVal - newVal) > 10) {
+            if (prevOccupied !== newOccupied ||
+                Math.abs(prevVal - newVal) > 10 ||
+                localSlot.object_type !== newObjectType) {
               hasChanges = true;
             }
 
             localSlot.sensor_value = newVal;
             localSlot.is_occupied = newOccupied;
             localSlot.physical_status = srvSlot.physical_status || (newOccupied ? 'occupied' : 'empty');
+            localSlot.object_type = newObjectType;
             localSlot.last_detected_at = srvSlot.last_detected_at || new Date().toISOString();
 
             if (!prevOccupied && newOccupied) {

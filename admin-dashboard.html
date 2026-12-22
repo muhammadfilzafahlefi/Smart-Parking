@@ -143,16 +143,16 @@
         </div>
       </div>
 
-      <!-- Real-Time 4-Slot Telemetry Cards (A01 - A04) -->
+      <!-- Real-time telemetry for the two configured slots -->
       <div class="p-6 sm:p-8 rounded-3xl bg-white border border-[#E6E3D8] shadow-sm">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-[#E6E3D8] mb-6 gap-2">
           <div>
             <h3 class="font-bold text-sm text-[#192A24] flex items-center gap-2">
               <span class="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>Telemetri Sensor Optik 4 Slot Parkir (A01 - A04)</span>
+              <span>Telemetri Slot Parkir (A01 - A02)</span>
             </h3>
             <p class="text-xs text-[#5C6F67] mt-0.5">
-              Indikator: <span class="text-rose-600 font-bold">Merah = Kosong</span>, <span class="text-amber-600 font-bold">Kuning = Direservasi</span>, <span class="text-emerald-600 font-bold">Hijau = Terisi</span>, <span class="text-slate-500 font-bold">Abu-abu = Offline</span>.
+              Tiap slot memakai satu sensor ultrasonik dan satu proximity. Indikator: <span class="text-rose-600 font-bold">Merah = Kosong</span>, <span class="text-amber-600 font-bold">Kuning = Direservasi</span>, <span class="text-emerald-600 font-bold">Hijau = Terisi</span>, <span class="text-slate-500 font-bold">Abu-abu = Offline</span>.
             </p>
           </div>
           <div class="flex items-center gap-2">
@@ -163,7 +163,7 @@
           </div>
         </div>
 
-        <div id="admin-slots-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div id="admin-slots-container" class="grid grid-cols-1 sm:grid-cols-2 gap-6">
           <!-- Injected by JS -->
         </div>
       </div>
@@ -294,7 +294,7 @@
       <div class="flex items-center justify-between">
         <div>
           <h2 class="text-base font-bold text-[#192A24] tracking-tight">Log Telemetri Sensor ESP32</h2>
-          <p class="text-xs text-[#5C6F67]">Riwayat transmisi sensor ADC photodiode dan status buzzer mikrokontroler.</p>
+          <p class="text-xs text-[#5C6F67]">Riwayat jarak sensor ultrasonik slot dan status buzzer mikrokontroler.</p>
         </div>
       </div>
 
@@ -304,7 +304,7 @@
             <tr>
               <th class="py-3 px-4">Waktu Rekam</th>
               <th class="py-3 px-4">Slot</th>
-              <th class="py-3 px-4">Nilai ADC Sensor</th>
+              <th class="py-3 px-4">Jarak Sensor</th>
               <th class="py-3 px-4">Status Fisik Terdeteksi</th>
               <th class="py-3 px-4">Status Buzzer ESP32</th>
             </tr>
@@ -394,14 +394,14 @@
 
           <!-- Right: Threshold + Live Info -->
           <div class="space-y-3">
-            <label class="block text-[11px] font-semibold text-emerald-400 uppercase tracking-wider">Threshold ADC Photodiode (0 – 4095)</label>
+            <label class="block text-[11px] font-semibold text-emerald-400 uppercase tracking-wider">Jarak Deteksi Slot Ultrasonik (5 – 400 cm)</label>
             <div class="flex gap-2">
               <input
                 type="number"
                 id="esp32-threshold-input"
-                placeholder="2000"
-                min="0" max="4095"
-                value="2000"
+                placeholder="80"
+                min="5" max="400"
+                value="80"
                 class="flex-1 px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/20 text-white font-mono text-sm focus:outline-none focus:border-emerald-400 focus:bg-white/15 transition-colors"
               >
               <button
@@ -488,8 +488,8 @@
               <input type="text" readonly value="8830-1928-100 (a.n. Smart Parking System)" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D5D2C7] bg-[#FAF8F5] font-mono font-bold text-emerald-800">
             </div>
             <div>
-              <label class="block font-semibold text-[#5C6F67] mb-1">Ambang Batas (Threshold) ADC Photodiode</label>
-              <input type="text" readonly value="2000 ADC (&lt; 2000 = Kendaraan Terdeteksi)" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D5D2C7] bg-[#FAF8F5] font-mono">
+              <label class="block font-semibold text-[#5C6F67] mb-1">Jarak Deteksi Slot Ultrasonik</label>
+              <input type="text" readonly value="80 cm (jarak sensor ke kendaraan)" class="w-full px-3.5 py-2.5 rounded-xl border border-[#D5D2C7] bg-[#FAF8F5] font-mono">
             </div>
           </div>
         </div>
@@ -721,7 +721,7 @@
       `).join('');
     }
 
-    // --- RENDER 4-SLOT MONITORING GRID ---
+    // --- RENDER TWO-SLOT MONITORING GRID ---
     function renderAdminSlots() {
       const container = document.getElementById('admin-slots-container');
       if (!container) return;
@@ -731,6 +731,11 @@
       container.innerHTML = slots.map(slot => {
         const isOccupied = slot.is_occupied;
         const isOffline = slot.physical_status === 'unknown';
+        const objectTypeLabel = {
+          vehicle: 'Mobil terdeteksi',
+          person: 'Manusia terdeteksi',
+          none: 'Tidak ada objek'
+        }[slot.object_type] || (isOccupied ? 'Mobil terdeteksi' : 'Tidak ada objek');
         const activeRes = store.getActiveReservationForSlot(slot.id);
 
         let badgeBg, badgeText, statusLabel, ledColor, borderColor, cardBg;
@@ -810,13 +815,13 @@
 
               <div class="py-3.5 space-y-2 text-xs">
                 <div class="flex items-center justify-between">
-                  <span class="text-[#5C6F67]">Sensor Optik:</span>
-                  <strong class="font-mono text-slate-800">${slot.sensor_value} ADC</strong>
+                  <span class="text-[#5C6F67]">Jarak Ultrasonik:</span>
+                  <strong class="font-mono text-slate-800">${Number(slot.sensor_value) < 0 ? 'Tidak ada echo' : `${slot.sensor_value} cm`}</strong>
                 </div>
                 <div class="flex items-center justify-between">
-                  <span class="text-[#5C6F67]">Kondisi Sensor:</span>
-                  <span class="font-semibold ${slot.sensor_value < 2000 ? 'text-emerald-700' : 'text-slate-600'}">
-                    ${slot.sensor_value < 2000 ? 'Cahaya Terhalang' : 'Terkena Cahaya'}
+                  <span class="text-[#5C6F67]">Klasifikasi Objek:</span>
+                  <span class="font-semibold ${slot.object_type === 'person' ? 'text-amber-700' : slot.is_occupied ? 'text-emerald-700' : 'text-slate-600'}">
+                    ${objectTypeLabel}
                   </span>
                 </div>
                 <div class="flex items-center justify-between">
@@ -1292,7 +1297,7 @@
           <tr class="hover:bg-[#FAF8F5]">
             <td class="py-2.5 px-4 font-mono text-slate-600">${l.recorded_at}</td>
             <td class="py-2.5 px-4 font-mono font-bold">${slot ? slot.slot_code : 'Slot ' + l.parking_slot_id}</td>
-            <td class="py-2.5 px-4 font-mono font-semibold">${l.sensor_value} ADC</td>
+            <td class="py-2.5 px-4 font-mono font-semibold">${Number(l.sensor_value) < 0 ? 'Tidak ada echo' : `${l.sensor_value} cm`}</td>
             <td class="py-2.5 px-4">
               <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold ${l.detected_status === 'occupied' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
                 ${l.detected_status.toUpperCase()}
@@ -1446,8 +1451,12 @@
 
       const pollingEl = document.getElementById('esp32-polling-status');
       const savedIpEl = document.getElementById('esp32-saved-ip-display');
+      const thresholdInput = document.getElementById('esp32-threshold-input');
       if (pollingEl) { pollingEl.textContent = isActive ? 'Aktif (3000ms)' : 'Tidak aktif'; pollingEl.className = isActive ? 'text-emerald-400' : 'text-slate-400'; }
       if (savedIpEl) { savedIpEl.textContent = ip || '—'; savedIpEl.className = ip ? 'text-emerald-400' : 'text-slate-400'; }
+      if (thresholdInput && document.activeElement !== thresholdInput) {
+        thresholdInput.value = String(store.data.settings.sensor_threshold);
+      }
 
       // Pre-fill IP input jika sudah tersimpan
       const ipInput = document.getElementById('esp32-ip-input');
@@ -1526,7 +1535,7 @@
       try {
         const value = document.getElementById('esp32-threshold-input').value;
         await store.updateESP32Threshold(value);
-        showAdminToast(`Threshold sensor ESP32 disetel ke ${value} ADC.`, true);
+        showAdminToast(`Jarak deteksi slot ESP32 disetel ke ${value} cm.`, true);
       } catch (error) {
         showAdminToast(`Gagal menerapkan threshold: ${error.message}`, false);
       }

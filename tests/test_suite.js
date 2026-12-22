@@ -38,14 +38,19 @@ global.fetch = async (url, options = {}) => {
         device_code: 'ESP32_PARKING_01',
         ip_address: '192.168.1.50',
         status: 'online',
+        threshold_cm: 80,
         slots: [
-          { slot_code: 'A01', sensor_value: 1200, is_occupied: true, physical_status: 'occupied' },
-          { slot_code: 'A02', sensor_value: 3200, is_occupied: false, physical_status: 'empty' }
+          { slot_code: 'A01', sensor_value: 45, is_occupied: true, physical_status: 'occupied', object_type: 'vehicle' },
+          { slot_code: 'A02', sensor_value: 320, is_occupied: false, physical_status: 'empty', object_type: 'none' }
         ]
       })
     };
   }
-  if (url === 'http://192.168.1.50/api/threshold' || url === 'http://192.168.1.50/api/buzzer') {
+  if (
+    url === 'http://192.168.1.50/api/threshold' ||
+    url === 'http://192.168.1.50/api/buzzer' ||
+    url === 'http://192.168.1.50/api/gate/code'
+  ) {
     return { ok: true, status: 200, json: async () => ({ status: 'success' }) };
   }
   throw new Error(`Unexpected request in local mode: ${url}`);
@@ -61,8 +66,24 @@ require('../js/data.js');
 
 async function run() {
   let store = window.smartParkingStore;
-  assert.equal(store.getSlots().length, 4, 'default demo slots load in the browser');
+  assert.equal(store.getSlots().length, 2, 'only the two supported parking slots load');
   assert.ok(storage.has('SMART_PARKING_DB_V1'), 'initial data is stored in localStorage');
+  const currentSnapshot = storage.get('SMART_PARKING_DB_V1');
+  const oldSensorSnapshot = JSON.parse(currentSnapshot);
+  oldSensorSnapshot.settings.sensor_threshold = 2000;
+  oldSensorSnapshot.parking_slots[0].sensor_value = 3200;
+  oldSensorSnapshot.parking_slots.push(
+    { id: 3, slot_code: 'A03', sensor_value: 3100, is_occupied: false },
+    { id: 4, slot_code: 'A04', sensor_value: 1080, is_occupied: true }
+  );
+  oldSensorSnapshot.sensor_logs[0].sensor_value = 1150;
+  storage.set('SMART_PARKING_DB_V1', JSON.stringify(oldSensorSnapshot));
+  const migratedStore = new store.constructor();
+  assert.equal(migratedStore.data.settings.sensor_threshold, 80, 'legacy ADC threshold migrates to the ultrasonic default');
+  assert.equal(migratedStore.getSlotByCode('A01').sensor_value, -1, 'legacy ADC telemetry is marked unavailable in cm');
+  assert.equal(migratedStore.getSlots().length, 2, 'legacy extra slots are removed on load');
+  assert.equal(migratedStore.data.sensor_logs[0].sensor_value, -1, 'legacy ADC history is not shown as a distance');
+  storage.set('SMART_PARKING_DB_V1', currentSnapshot);
 
   assert.throws(() => store.login('admin@smartparking.id', 'wrong-password'), /Email atau password/);
   const admin = store.login('admin@smartparking.id', 'admin123', 'admin');
@@ -88,6 +109,8 @@ async function run() {
     endTime: '2026-11-20T12:00'
   });
   assert.equal(reservation.total_price, 10000, 'tariff is calculated from local demo settings');
+  assert.match(reservation.gate_access_code, /^\d{6}$/, 'reservations receive a six-digit gate code');
+  assert.equal(await store.registerGateAccessCode(reservation), false, 'gate code remains available when no ESP32 is configured');
   assert.throws(() => store.createReservation({
     userId: user.id,
     slotId: 1,
@@ -107,7 +130,7 @@ async function run() {
   window.addEventListener('smart-parking-unauthorized-arrival', event => {
     unauthorizedArrivalDetail = event.detail;
   });
-  store.updateSlotSensor('A01', 1200, true);
+  store.updateSlotSensor('A01', 45, true);
   assert.equal(unauthorizedArrivalDetail.reason, 'payment_not_approved');
   assert.equal(store.getPendingArrival(), null, 'an unapproved payment cannot create a confirmable arrival');
   assert.throws(
@@ -128,7 +151,7 @@ async function run() {
     arrivalEventDetail = event.detail;
   });
   store.checkoutSession(reservation.id);
-  store.updateSlotSensor('A01', 3200, false);
+  store.updateSlotSensor('A01', 320, false);
 
   const replacementReservation = store.createReservation({
     userId: user.id,
@@ -143,7 +166,7 @@ async function run() {
     new Blob(['replacement proof'], { type: 'image/png' })
   );
   await store.approvePayment(replacementProof.id, 1);
-  store.updateSlotSensor('A01', 1200, true);
+  store.updateSlotSensor('A01', 45, true);
   assert.equal(arrivalEventDetail.reservation.id, replacementReservation.id);
   assert.equal(arrivalEventDetail.verification_id, store.getPendingArrival().verification_id);
   store.confirmArrival(arrivalEventDetail.reservation.id, user.id);
@@ -194,7 +217,7 @@ async function run() {
   store._lastLocalMutation = 0;
   try {
     const syncPromise = store.syncWithBackend();
-    store.updateSlotSensor('A01', 3200, false);
+    store.updateSlotSensor('A01', 320, false);
     resolveStaleSync({
       ok: true,
       json: async () => ({ data: staleServerStore })
@@ -223,14 +246,16 @@ async function run() {
     status: 'online'
   });
   Object.assign(quietTelemetryStore.getSlotByCode('A01'), {
-    sensor_value: 1200,
+    sensor_value: 45,
     is_occupied: true,
-    physical_status: 'occupied'
+    physical_status: 'occupied',
+    object_type: 'vehicle'
   });
   Object.assign(quietTelemetryStore.getSlotByCode('A02'), {
-    sensor_value: 3200,
+    sensor_value: 320,
     is_occupied: false,
-    physical_status: 'empty'
+    physical_status: 'empty',
+    object_type: 'none'
   });
   let unchangedTelemetrySaveCount = 0;
   quietTelemetryStore.save = () => { unchangedTelemetrySaveCount++; };
@@ -303,11 +328,17 @@ async function run() {
   store.setESP32IP('192.168.1.50');
   const telemetry = await store.syncFromESP32();
   assert.equal(telemetry.slots.length, 2);
-  assert.equal(store.getSlotByCode('A01').sensor_value, 1200);
+  assert.equal(store.getSlotByCode('A01').sensor_value, 45);
   assert.equal(store.data.iot_devices[0].status, 'online');
-  await store.updateESP32Threshold(1800);
+  assert.equal(store.getSlotByCode('A01').object_type, 'vehicle');
+  assert.equal(store.data.settings.sensor_threshold, 80);
+  assert.deepEqual(store.data.iot_devices[0].monitored_slots, ['A01', 'A02']);
+  await store.updateESP32Threshold(80);
   await store.triggerPhysicalBuzzer('success');
-  assert.equal(networkRequests, 4, 'browser only contacts the configured ESP32');
+  assert.equal(await store.registerGateAccessCode(reservation), true);
+  const gateRequest = espRequests.find(request => request.url.endsWith('/api/gate/code'));
+  assert.deepEqual(JSON.parse(gateRequest.options.body), { code: reservation.gate_access_code });
+  assert.equal(networkRequests, 5, 'browser only contacts the configured ESP32');
   assert.ok(espRequests.every(request => request.url.startsWith('http://192.168.1.50/')));
 
   const ipPrecedenceStore = new store.constructor();

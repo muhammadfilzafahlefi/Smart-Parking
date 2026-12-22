@@ -5,21 +5,22 @@
  *
  * Hardware:
  * - ESP32 Development Board (NodeMCU / DevKit v1)
- * - 4x Photodiode / LDR Optical Sensor Modules:
- *     Pin 34: Slot A01 (ADC1_CH6)
- *     Pin 35: Slot A02 (ADC1_CH7)
- *     Pin 32: Slot A03 (ADC1_CH4)
- *     Pin 33: Slot A04 (ADC1_CH5)
- * - 1x Piezo Buzzer: Pin 25
+ * - 2x HC-SR04 slot sensors:
+ *     Slot A01: TRIG 32, ECHO 34
+ *     Slot A02: TRIG 33, ECHO 35
+ * - 2x active-low digital proximity sensors, one per slot:
+ *     Slot A01: GPIO 25; Slot A02: GPIO 26
+ * - 4x4 matrix keypad: rows 13, 14, 16, 17; columns 18, 19, 21, 22
+ * - Gate servo: GPIO 27; piezo buzzer: GPIO 23
  *
  * Fitur & Integrasi:
  * 1. ESP32 menyediakan REST API lokal pada port 80. Browser dashboard membaca
  *    telemetry langsung melalui Wi-Fi yang sama; backend client nonaktif.
- * 2. Pembacaan Sensor Analog Presisi (ADC 0 - 4095):
- *    - Ambang Batas (Threshold): 2000 ADC
- *    - ADC > 2000 : KOSONG (Terkena Cahaya, LED Merah)
- *    - ADC <= 2000: TERISI (Cahaya Terhalang Mobil, LED Hijau)
- * 3. Pola Nada Buzzer Audio Feedback (Web Audio API Matching):
+ * 2. Dua sensor ultrasonik mendeteksi okupansi slot berdasarkan jarak dalam cm.
+ * 3. Tiap slot memakai satu proximity sensor untuk membantu mengklasifikasikan
+ *    objek dari sensor ultrasonik sebagai kendaraan atau manusia.
+ * 4. Kode keypad enam digit hanya dapat digunakan sekali untuk membuka gerbang.
+ * 5. Pola Nada Buzzer Audio Feedback (Web Audio API Matching):
  *    - Deteksi Kendaraan Masuk (Short Beep 1800 Hz)
  *    - Alarm Pelanggaran (Alert Warning 3x 2400 Hz)
  *    - Konfirmasi Validasi (Ascending Chime 1200 -> 1800 Hz)
@@ -27,7 +28,9 @@
  */
 
 #include <ArduinoJson.h>
+#include <ESP32Servo.h>
 #include <HTTPClient.h>
+#include <Keypad.h>
 #include <Preferences.h>
 #include <WebServer.h>
 #include <WiFi.h>
@@ -41,7 +44,7 @@ const char *WIFI_PASSWORD = SMART_PARKING_WIFI_PASSWORD;
 
 // Kode identitas perangkat (selaras dengan DATABASE_SCHEMA.md)
 const char *DEVICE_CODE = "ESP32_PARKING_01";
-const char *FIRMWARE_VER = "v1.2.0-PROD";
+const char *FIRMWARE_VER = "v1.4.0-PROD";
 
 // Backend integration is disabled for same-browser / direct-ESP32 mode.
 const bool ENABLE_BACKEND_CLIENT = false;
@@ -53,19 +56,27 @@ const char *API_KEY = SMART_PARKING_IOT_API_KEY;
 // =================================================================================
 // 3. KONFIGURASI PIN HARDWARE
 // =================================================================================
-const int sensorPins[4] = {34, 35, 32, 33};
-const char *slotCodes[4] = {"A01", "A02", "A03", "A04"};
+const int SLOT_SENSOR_COUNT = 2;
+const int triggerPins[SLOT_SENSOR_COUNT] = {32, 33};
+const int echoPins[SLOT_SENSOR_COUNT] = {34, 35};
+const char *slotCodes[SLOT_SENSOR_COUNT] = {"A01", "A02"};
+const int proximityPins[SLOT_SENSOR_COUNT] = {25, 26};
+const int proximityActiveState = LOW;
+const int buzzerPin = 23;
+const int servoPin = 27;
+const int GATE_CLOSED_ANGLE = 0;
+const int GATE_OPEN_ANGLE = 90;
+const unsigned long GATE_OPEN_DURATION_MS = 5000;
+const int MAX_GATE_CODES = 10;
+const int MAX_DISTANCE_CM = 400;
 
-const int buzzerPin = 25;
+// Slot is occupied when an overhead sensor detects a car within this distance.
+int sensorThreshold = 80;
 
-// Ambang batas pembacaan ADC (0 - 4095 pada resolusi 12-bit ESP32)
-// > 2000: Slot Kosong (cahaya diterima fotodiode)
-// <= 2000: Slot Terisi (fotodiode terhalang badan mobil)
-int sensorThreshold = 2000;
-
-// Filter pembacaan stabil (Debouncing analog)
+// Filter readings to prevent status changes from single-sample noise.
 const int DEBOUNCE_SAMPLES = 4;
-const unsigned long DEBOUNCE_INTERVAL_MS = 60;
+const unsigned long DEBOUNCE_INTERVAL_MS = 100;
+const unsigned long ULTRASONIC_TIMEOUT_US = 25000;
 
 // Interval waktu pengiriman berkala
 const unsigned long SENSOR_REPORT_INTERVAL_MS = 3000;   // 3 detik
@@ -75,11 +86,14 @@ const unsigned long WIFI_RECONNECT_INTERVAL_MS = 10000; // 10 detik
 // =================================================================================
 // 4. VARIABEL STATUS RUNTIME
 // =================================================================================
-int rawADC[4] = {3200, 3200, 3200, 3200};
-bool isOccupied[4] = {false, false, false, false};
-bool prevOccupied[4] = {false, false, false, false};
-int sampleCount[4] = {0, 0, 0, 0};
-bool candidateOccupied[4] = {false, false, false, false};
+int distanceCm[SLOT_SENSOR_COUNT] = {-1, -1};
+bool isOccupied[SLOT_SENSOR_COUNT] = {false, false};
+int sampleCount[SLOT_SENSOR_COUNT] = {0, 0};
+
+enum SlotObjectType { OBJECT_NONE, OBJECT_PERSON, OBJECT_VEHICLE };
+SlotObjectType slotObjectType[SLOT_SENSOR_COUNT] = {OBJECT_NONE, OBJECT_NONE};
+SlotObjectType candidateObjectType[SLOT_SENSOR_COUNT] = {OBJECT_NONE,
+                                                          OBJECT_NONE};
 
 unsigned long lastSensorReportTime = 0;
 unsigned long lastHeartbeatTime = 0;
@@ -97,6 +111,30 @@ WebServer server(80);
 bool webServerStarted = false;
 Preferences thresholdPreferences;
 bool thresholdPreferencesReady = false;
+
+struct GateCode {
+  char value[7];
+};
+
+GateCode gateCodes[MAX_GATE_CODES] = {};
+char keypadInput[7] = "";
+size_t keypadInputLength = 0;
+Servo gateServo;
+bool gateIsOpen = false;
+unsigned long gateOpenedAt = 0;
+
+const byte KEYPAD_ROWS = 4;
+const byte KEYPAD_COLS = 4;
+char keypadKeys[KEYPAD_ROWS][KEYPAD_COLS] = {
+    {'1', '2', '3', 'A'},
+    {'4', '5', '6', 'B'},
+    {'7', '8', '9', 'C'},
+    {'*', '0', '#', 'D'}};
+byte keypadRowPins[KEYPAD_ROWS] = {13, 14, 16, 17};
+byte keypadColPins[KEYPAD_COLS] = {18, 19, 21, 22};
+Keypad gateKeypad =
+    Keypad(makeKeymap(keypadKeys), keypadRowPins, keypadColPins,
+           KEYPAD_ROWS, KEYPAD_COLS);
 
 // =================================================================================
 // 5. HELPER KONTROL AUDIO BUZZER
@@ -172,9 +210,28 @@ void updateBuzzerRoutine() {
 }
 
 // =================================================================================
-// 6. PEMBACAAN SENSOR ANALOG & DEBOUNCING
+// 6. PEMBACAAN SENSOR SLOT DAN INPUT KEYPAD
 // =================================================================================
-bool readAnalogSensors() {
+int readUltrasonicDistanceCm(int sensorIndex) {
+  digitalWrite(triggerPins[sensorIndex], LOW);
+  delayMicroseconds(2);
+  digitalWrite(triggerPins[sensorIndex], HIGH);
+  delayMicroseconds(10);
+  digitalWrite(triggerPins[sensorIndex], LOW);
+
+  const unsigned long echoDuration =
+      pulseIn(echoPins[sensorIndex], HIGH, ULTRASONIC_TIMEOUT_US);
+  if (echoDuration == 0) {
+    return -1;
+  }
+
+  const int measuredDistance = static_cast<int>(echoDuration / 58UL);
+  return measuredDistance > 0 && measuredDistance <= MAX_DISTANCE_CM
+             ? measuredDistance
+             : -1;
+}
+
+bool readUltrasonicSensors() {
   unsigned long now = millis();
   if (now - lastDebounceTime < DEBOUNCE_INTERVAL_MS) {
     return false;
@@ -183,37 +240,50 @@ bool readAnalogSensors() {
 
   bool hasChanged = false;
 
-  for (int i = 0; i < 4; i++) {
-    // Baca ADC analog 12-bit (0 - 4095)
-    int reading = analogRead(sensorPins[i]);
-    rawADC[i] = reading;
+  for (int i = 0; i < SLOT_SENSOR_COUNT; i++) {
+    const int reading = readUltrasonicDistanceCm(i);
+    distanceCm[i] = reading;
+    if (reading < 0) {
+      continue;
+    }
 
-    // Evaluasi kondisi: reading <= threshold artinya terhalang kendaraan
-    // (Terisi)
-    bool readingOccupied = (reading <= sensorThreshold);
+    const bool objectDetected = reading <= sensorThreshold;
+    const bool proximityTriggered =
+        digitalRead(proximityPins[i]) == proximityActiveState;
+    const SlotObjectType readingObjectType =
+        !objectDetected
+            ? OBJECT_NONE
+            : proximityTriggered ? OBJECT_VEHICLE : OBJECT_PERSON;
 
-    if (readingOccupied == candidateOccupied[i]) {
+    if (readingObjectType == candidateObjectType[i]) {
       if (sampleCount[i] < DEBOUNCE_SAMPLES) {
         sampleCount[i]++;
       }
     } else {
-      candidateOccupied[i] = readingOccupied;
+      candidateObjectType[i] = readingObjectType;
       sampleCount[i] = 1;
     }
 
-    // Jika telah stabil beberapa sampel berturut-turut
     if (sampleCount[i] >= DEBOUNCE_SAMPLES) {
-      if (candidateOccupied[i] != isOccupied[i]) {
-        isOccupied[i] = candidateOccupied[i];
+      if (candidateObjectType[i] != slotObjectType[i]) {
+        const bool wasOccupied = isOccupied[i];
+        slotObjectType[i] = candidateObjectType[i];
+        if (slotObjectType[i] == OBJECT_VEHICLE) {
+          isOccupied[i] = true;
+        } else if (slotObjectType[i] == OBJECT_NONE) {
+          isOccupied[i] = false;
+        }
         hasChanged = true;
 
         Serial.printf(
-            "[SENSOR CHANGE] Slot %s: %s (Raw ADC: %d)\n", slotCodes[i],
-            isOccupied[i] ? "TERISI (Mobil Masuk)" : "KOSONG (Mobil Keluar)",
+            "[SENSOR CHANGE] Slot %s: %s, %s (Jarak: %d cm)\n",
+            slotCodes[i], isOccupied[i] ? "TERISI" : "KOSONG",
+            slotObjectType[i] == OBJECT_VEHICLE
+                ? "MOBIL"
+                : slotObjectType[i] == OBJECT_PERSON ? "MANUSIA" : "TIDAK ADA OBJEK",
             reading);
 
-        // Bunyikan buzzer saat mobil baru masuk
-        if (isOccupied[i]) {
+        if (!wasOccupied && isOccupied[i]) {
           triggerBeep();
         }
       }
@@ -221,6 +291,98 @@ bool readAnalogSensors() {
   }
 
   return hasChanged;
+}
+
+const char *slotObjectTypeName(SlotObjectType objectType) {
+  switch (objectType) {
+  case OBJECT_PERSON:
+    return "person";
+  case OBJECT_VEHICLE:
+    return "vehicle";
+  case OBJECT_NONE:
+  default:
+    return "none";
+  }
+}
+
+int findGateCode(const char *code) {
+  for (int i = 0; i < MAX_GATE_CODES; i++) {
+    if (gateCodes[i].value[0] != '\0' &&
+        strcmp(gateCodes[i].value, code) == 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+void clearKeypadInput() {
+  keypadInputLength = 0;
+  keypadInput[0] = '\0';
+}
+
+void attemptGateCode() {
+  keypadInput[keypadInputLength] = '\0';
+  if (keypadInputLength != 6) {
+    Serial.println("[GERBANG] Masukkan kode 6 digit lalu tekan #.");
+    triggerAlert();
+    clearKeypadInput();
+    return;
+  }
+
+  const int codeIndex = findGateCode(keypadInput);
+  if (codeIndex < 0) {
+    Serial.println("[GERBANG] Kode salah atau sudah pernah digunakan.");
+    triggerAlert();
+    clearKeypadInput();
+    return;
+  }
+
+  char preferenceKey[8];
+  snprintf(preferenceKey, sizeof(preferenceKey), "gate%d", codeIndex);
+  if (!thresholdPreferencesReady ||
+      !thresholdPreferences.remove(preferenceKey)) {
+    Serial.println("[GERBANG] Gagal menghapus kode sekali pakai; gerbang tetap tertutup.");
+    triggerAlert();
+    clearKeypadInput();
+    return;
+  }
+
+  gateCodes[codeIndex].value[0] = '\0';
+  gateServo.write(GATE_OPEN_ANGLE);
+  gateIsOpen = true;
+  gateOpenedAt = millis();
+  Serial.println("[GERBANG] Kode valid, gerbang dibuka selama 5 detik.");
+  triggerSuccess();
+  clearKeypadInput();
+}
+
+void updateKeypad() {
+  const char key = gateKeypad.getKey();
+  if (key == NO_KEY) {
+    return;
+  }
+
+  if (key == '*') {
+    clearKeypadInput();
+    Serial.println("[KEYPAD] Input dihapus.");
+    return;
+  }
+  if (key == '#') {
+    attemptGateCode();
+    return;
+  }
+  if (key >= '0' && key <= '9' && keypadInputLength < 6) {
+    keypadInput[keypadInputLength++] = key;
+    keypadInput[keypadInputLength] = '\0';
+  }
+}
+
+void updateGateServo() {
+  if (gateIsOpen && millis() - gateOpenedAt >= GATE_OPEN_DURATION_MS) {
+    gateServo.write(GATE_CLOSED_ANGLE);
+    gateIsOpen = false;
+    Serial.println("[GERBANG] Gerbang ditutup kembali.");
+  }
 }
 
 // =================================================================================
@@ -287,26 +449,28 @@ void handleOptions() {
   server.send(204);
 }
 
-// GET /api/status - Mengembalikan data live 4 slot ke Website
+// GET /api/status - Mengembalikan jarak dan klasifikasi objek per slot
 void handleGetStatus() {
   sendCORSHeaders();
 
-  StaticJsonDocument<768> doc;
+  StaticJsonDocument<1024> doc;
   doc["device_code"] = DEVICE_CODE;
   doc["ip_address"] = WiFi.localIP().toString();
   doc["status"] = "online";
   doc["firmware_version"] = FIRMWARE_VER;
   doc["uptime_seconds"] = millis() / 1000;
-  doc["threshold"] = sensorThreshold;
+  doc["threshold_cm"] = sensorThreshold;
   doc["rssi"] = WiFi.RSSI();
 
   JsonArray slots = doc.createNestedArray("slots");
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < SLOT_SENSOR_COUNT; i++) {
     JsonObject slot = slots.createNestedObject();
     slot["slot_code"] = slotCodes[i];
-    slot["sensor_value"] = rawADC[i];
+    slot["sensor_value"] = distanceCm[i];
+    slot["distance_cm"] = distanceCm[i];
     slot["is_occupied"] = isOccupied[i];
     slot["physical_status"] = isOccupied[i] ? "occupied" : "empty";
+    slot["object_type"] = slotObjectTypeName(slotObjectType[i]);
   }
 
   String jsonResponse;
@@ -344,23 +508,88 @@ void handlePostBuzzer() {
       "{\"status\":\"success\",\"message\":\"Default beep triggered\"}");
 }
 
-// POST /api/threshold - Kalibrasi batas ambang sensor dari Website
+// POST /api/gate/code - Menambahkan kode keypad sekali pakai dari Website
+void handlePostGateCode() {
+  sendCORSHeaders();
+
+  StaticJsonDocument<192> doc;
+  const DeserializationError error =
+      deserializeJson(doc, server.arg("plain"));
+  JsonVariantConst codeValue = doc["code"];
+  if (error || !codeValue.is<const char *>()) {
+    server.send(400, "application/json",
+                "{\"status\":\"error\",\"message\":\"Code must contain six digits\"}");
+    return;
+  }
+
+  const char *code = codeValue.as<const char *>();
+  if (strlen(code) != 6) {
+    server.send(400, "application/json",
+                "{\"status\":\"error\",\"message\":\"Code must contain six digits\"}");
+    return;
+  }
+  for (int i = 0; i < 6; i++) {
+    if (code[i] < '0' || code[i] > '9') {
+      server.send(400, "application/json",
+                  "{\"status\":\"error\",\"message\":\"Code must contain six digits\"}");
+      return;
+    }
+  }
+
+  if (!thresholdPreferencesReady) {
+    server.send(500, "application/json",
+                "{\"status\":\"error\",\"message\":\"Persistent storage is unavailable\"}");
+    return;
+  }
+  if (findGateCode(code) >= 0) {
+    server.send(409, "application/json",
+                "{\"status\":\"error\",\"message\":\"Code is already registered\"}");
+    return;
+  }
+
+  int freeIndex = -1;
+  for (int i = 0; i < MAX_GATE_CODES; i++) {
+    if (gateCodes[i].value[0] == '\0') {
+      freeIndex = i;
+      break;
+    }
+  }
+  if (freeIndex < 0) {
+    server.send(503, "application/json",
+                "{\"status\":\"error\",\"message\":\"Gate code storage is full\"}");
+    return;
+  }
+
+  char preferenceKey[8];
+  snprintf(preferenceKey, sizeof(preferenceKey), "gate%d", freeIndex);
+  if (thresholdPreferences.putString(preferenceKey, code) != 6) {
+    server.send(500, "application/json",
+                "{\"status\":\"error\",\"message\":\"Could not save gate code\"}");
+    return;
+  }
+  strlcpy(gateCodes[freeIndex].value, code, sizeof(gateCodes[freeIndex].value));
+  server.send(200, "application/json",
+              "{\"status\":\"success\",\"message\":\"Gate code registered\"}");
+}
+
+// POST /api/threshold - Kalibrasi jarak deteksi slot dalam sentimeter
 void handlePostThreshold() {
   sendCORSHeaders();
 
   StaticJsonDocument<256> doc;
-  DeserializationError error = deserializeJson(doc, server.arg("plain"));
+  const DeserializationError error =
+      deserializeJson(doc, server.arg("plain"));
   JsonVariant thresholdValue = doc["threshold"];
   if (error || !thresholdValue.is<int>()) {
     server.send(400, "application/json",
-                "{\"status\":\"error\",\"message\":\"Threshold must be an integer from 0 to 4095\"}");
+                "{\"status\":\"error\",\"message\":\"Threshold must be an integer from 5 to 400 cm\"}");
     return;
   }
 
   const int requestedThreshold = thresholdValue.as<int>();
-  if (requestedThreshold < 0 || requestedThreshold > 4095) {
+  if (requestedThreshold < 5 || requestedThreshold > MAX_DISTANCE_CM) {
     server.send(400, "application/json",
-                "{\"status\":\"error\",\"message\":\"Threshold must be an integer from 0 to 4095\"}");
+                "{\"status\":\"error\",\"message\":\"Threshold must be an integer from 5 to 400 cm\"}");
     return;
   }
   if (!thresholdPreferencesReady ||
@@ -372,10 +601,10 @@ void handlePostThreshold() {
   }
 
   sensorThreshold = requestedThreshold;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < SLOT_SENSOR_COUNT; i++) {
     sampleCount[i] = 0;
   }
-  Serial.printf("[CONFIG] Ambang batas threshold diubah menjadi: %d ADC\n",
+  Serial.printf("[CONFIG] Jarak deteksi slot diubah menjadi: %d cm\n",
                 sensorThreshold);
   server.send(200, "application/json",
               "{\"status\":\"success\",\"threshold\":" +
@@ -405,16 +634,22 @@ void handleRoot() {
   html += "<div class='card'><p><strong>Device:</strong> " +
           String(DEVICE_CODE) + "</p>";
   html += "<p><strong>IP:</strong> " + WiFi.localIP().toString() + "</p>";
-  html += "<p><strong>Threshold:</strong> " + String(sensorThreshold) +
-          " ADC</p></div>";
+  html += "<p><strong>Jarak deteksi:</strong> " + String(sensorThreshold) +
+          " cm</p>";
+  html += "</div>";
   html += "<h3>Status Slot Real-Time</h3><div class='grid'>";
 
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < SLOT_SENSOR_COUNT; i++) {
     html += "<div class='slot " + String(isOccupied[i] ? "occupied" : "empty") +
             "'>";
     html += "<div>" + String(slotCodes[i]) + "</div>";
     html += "<div>" + String(isOccupied[i] ? "TERISI" : "KOSONG") + "</div>";
-    html += "<small>" + String(rawADC[i]) + " ADC</small></div>";
+    html += "<small>Objek: " + String(slotObjectTypeName(slotObjectType[i])) +
+            "</small>";
+    const String distanceLabel = distanceCm[i] < 0
+                                     ? "Tidak ada echo"
+                                     : String(distanceCm[i]) + " cm";
+    html += "<small>" + distanceLabel + "</small></div>";
   }
   html += "</div><p style='text-align:center;margin-top:20px;'><a "
           "href='/api/status'>Lihat JSON REST API</a></p></body></html>";
@@ -433,6 +668,8 @@ void setupWebServer() {
   server.on("/api/status", HTTP_OPTIONS, handleOptions);
   server.on("/api/buzzer", HTTP_POST, handlePostBuzzer);
   server.on("/api/buzzer", HTTP_OPTIONS, handleOptions);
+  server.on("/api/gate/code", HTTP_POST, handlePostGateCode);
+  server.on("/api/gate/code", HTTP_OPTIONS, handleOptions);
   server.on("/api/threshold", HTTP_POST, handlePostThreshold);
   server.on("/api/threshold", HTTP_OPTIONS, handleOptions);
   server.begin();
@@ -474,10 +711,10 @@ void sendBackendSensorUpdate() {
   doc["device_id"] = DEVICE_CODE;
   doc["device_code"] = DEVICE_CODE;
   JsonArray slots = doc.createNestedArray("slots");
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < SLOT_SENSOR_COUNT; i++) {
     JsonObject slot = slots.createNestedObject();
     slot["slot_code"] = slotCodes[i];
-    slot["sensor_value"] = rawADC[i];
+    slot["sensor_value"] = distanceCm[i];
     slot["is_occupied"] = isOccupied[i];
     slot["status"] = isOccupied[i] ? "occupied" : "empty";
     slot["physical_status"] = isOccupied[i] ? "occupied" : "empty";
@@ -519,25 +756,57 @@ void setup() {
   thresholdPreferencesReady = thresholdPreferences.begin("smartpark", false);
   if (thresholdPreferencesReady) {
     const int savedThreshold = thresholdPreferences.getInt("threshold", sensorThreshold);
-    if (savedThreshold >= 0 && savedThreshold <= 4095) {
+    if (savedThreshold >= 5 && savedThreshold <= MAX_DISTANCE_CM) {
       sensorThreshold = savedThreshold;
     }
-    Serial.printf("[CONFIG] Threshold sensor: %d ADC\n", sensorThreshold);
+    Serial.printf("[CONFIG] Jarak deteksi slot: %d cm\n", sensorThreshold);
+
+    for (int i = 0; i < MAX_GATE_CODES; i++) {
+      char preferenceKey[8];
+      snprintf(preferenceKey, sizeof(preferenceKey), "gate%d", i);
+      const String savedCode =
+          thresholdPreferences.getString(preferenceKey, "");
+      if (savedCode.length() == 6) {
+        bool validCode = true;
+        for (unsigned int digit = 0; digit < savedCode.length(); digit++) {
+          if (savedCode[digit] < '0' || savedCode[digit] > '9') {
+            validCode = false;
+            break;
+          }
+        }
+        if (validCode) {
+          strlcpy(gateCodes[i].value, savedCode.c_str(),
+                  sizeof(gateCodes[i].value));
+        }
+      }
+    }
   } else {
     Serial.println("[CONFIG] NVS tidak tersedia; threshold default digunakan.");
   }
 
-  // Inisialisasi pin sensor ADC analog
-  for (int i = 0; i < 4; i++) {
-    pinMode(sensorPins[i], INPUT);
-    analogSetPinAttenuation(sensorPins[i], ADC_11db); // Range 0 - 3.3V
-    rawADC[i] = analogRead(sensorPins[i]);
-    isOccupied[i] = (rawADC[i] <= sensorThreshold);
-    candidateOccupied[i] = isOccupied[i];
+  for (int i = 0; i < SLOT_SENSOR_COUNT; i++) {
+    pinMode(triggerPins[i], OUTPUT);
+    pinMode(echoPins[i], INPUT);
+    pinMode(proximityPins[i], INPUT_PULLUP);
+    digitalWrite(triggerPins[i], LOW);
+    distanceCm[i] = readUltrasonicDistanceCm(i);
+    const bool objectDetected =
+        distanceCm[i] > 0 && distanceCm[i] <= sensorThreshold;
+    const bool proximityTriggered =
+        digitalRead(proximityPins[i]) == proximityActiveState;
+    slotObjectType[i] = !objectDetected
+                            ? OBJECT_NONE
+                            : proximityTriggered ? OBJECT_VEHICLE
+                                                 : OBJECT_PERSON;
+    candidateObjectType[i] = slotObjectType[i];
+    isOccupied[i] = slotObjectType[i] == OBJECT_VEHICLE;
     sampleCount[i] = DEBOUNCE_SAMPLES;
   }
 
-  // Inisialisasi pin Buzzer
+  gateServo.setPeriodHertz(50);
+  gateServo.attach(servoPin, 500, 2400);
+  gateServo.write(GATE_CLOSED_ANGLE);
+
   pinMode(buzzerPin, OUTPUT);
   digitalWrite(buzzerPin, LOW);
 
@@ -570,11 +839,12 @@ void setup() {
   }
 
   // Tampilkan status awal
-  Serial.println("\n===== STATUS AWAL 4 SLOT PARKIR =====");
-  for (int i = 0; i < 4; i++) {
-    Serial.printf("  Slot %s: %s (Nilai ADC: %d)\n", slotCodes[i],
-                  isOccupied[i] ? "TERISI" : "KOSONG", rawADC[i]);
+  Serial.println("\n===== STATUS AWAL SLOT PARKIR =====");
+  for (int i = 0; i < SLOT_SENSOR_COUNT; i++) {
+    Serial.printf("  Slot %s: %s (Jarak: %d cm)\n", slotCodes[i],
+                  isOccupied[i] ? "TERISI" : "KOSONG", distanceCm[i]);
   }
+  Serial.println("[KEYPAD] Masukkan 6 digit kode lalu tekan #; * untuk hapus.");
   Serial.println("=====================================\n");
 }
 
@@ -600,8 +870,10 @@ void loop() {
     }
   }
 
-  // 1. Baca sensor fotodiode analog
-  bool changed = readAnalogSensors();
+  // 1. Baca sensor slot dan klasifikasi objek di gerbang.
+  const bool changed = readUltrasonicSensors();
+  updateKeypad();
+  updateGateServo();
 
   // 2. Jika status berubah atau interval tercapai, laporkan data
   if (changed) {

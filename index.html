@@ -105,7 +105,7 @@
         <div class="lg:col-span-7 space-y-5 sm:space-y-6">
           <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-[#0F382C] text-xs font-mono font-medium">
             <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-            <span>ESP32 IoT Photodiode Optical Telemetry Live</span>
+            <span>ESP32 IoT Ultrasonic Slot & Gate Telemetry</span>
           </div>
 
           <h1 class="text-[1.75rem] sm:text-5xl font-extrabold text-[#192A24] tracking-tight leading-tight">
@@ -113,14 +113,14 @@
           </h1>
 
           <p class="text-sm sm:text-base text-[#5C6F67] leading-relaxed max-w-2xl">
-            Solusi parkir eksekutif terintegrasi mikrokontroler ESP32, sensor photodiode optik, audio buzzer konfirmasi, dan sistem booking anti double-booking dengan transparansi status fisik.
+            Solusi parkir ESP32 dengan dua slot; tiap slot memakai sensor ultrasonik dan proximity. Kode reservasi divalidasi lewat keypad untuk membuka servo gerbang.
           </p>
 
           <!-- Quick Metrics Badges -->
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 pt-2 max-w-xl">
             <div class="p-2.5 sm:p-3.5 rounded-2xl bg-white border border-[#E6E3D8] shadow-sm">
               <span class="text-[11px] font-medium text-[#5C6F67] block">Total Kapasitas</span>
-              <span class="text-2xl font-mono font-bold text-[#192A24] mt-0.5 block">4 Slot</span>
+              <span class="text-2xl font-mono font-bold text-[#192A24] mt-0.5 block">2 Slot</span>
             </div>
             <div class="p-2.5 sm:p-3.5 rounded-2xl bg-white border border-rose-200 shadow-sm">
               <span class="text-[11px] font-medium text-rose-700 block">🔴 Slot Kosong</span>
@@ -175,8 +175,8 @@
                 <span class="font-medium text-[#192A24]">Transfer Bank BCA (Otomatis Verifikasi)</span>
               </div>
               <div class="flex items-center justify-between text-xs">
-                <span class="text-[#5C6F67]">Sensor Optik:</span>
-                <span class="font-mono text-slate-700">Photodiode (Ambang Batas: 2000 ADC)</span>
+                <span class="text-[#5C6F67]">Sensor Parkir:</span>
+                <span class="font-mono text-slate-700">2 ultrasonik (ambang jarak 80 cm)</span>
               </div>
             </div>
 
@@ -219,10 +219,10 @@
             Live Physical Sensor Telemetry
           </div>
           <h2 class="text-2xl sm:text-3xl font-extrabold text-[#192A24] tracking-tight">
-            Denah & Status Ketersediaan 4 Slot Parkir
+            Denah & Status Ketersediaan 2 Slot Parkir
           </h2>
           <p class="text-xs sm:text-sm text-[#5C6F67] mt-1">
-            Data diperbarui secara instan dari sensor photodiode ESP32. Klik pada slot untuk melihat rincian reservasi.
+            Tiap slot A01 dan A02 dipantau oleh satu sensor ultrasonik dan satu sensor proximity. Klik slot untuk melihat rincian reservasi.
           </p>
         </div>
 
@@ -244,8 +244,8 @@
         </div>
       </div>
 
-      <!-- 4-Slot Grid (A01, A02, A03, A04) -->
-      <div id="slots-grid-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      <!-- Two-slot grid (A01 and A02) -->
+      <div id="slots-grid-container" class="grid grid-cols-1 sm:grid-cols-2 gap-6">
         <!-- Rendered dynamically by javascript below -->
       </div>
 
@@ -268,7 +268,7 @@
           </div>
 
           <!-- Parking Bays -->
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4 text-center">
+          <div class="grid grid-cols-2 gap-2 sm:gap-4 text-center">
             <div id="bay-A01" class="p-2.5 sm:p-4 rounded-xl border-2 transition-all">
               <span class="text-[10px] sm:text-xs font-mono font-bold block mb-1">BAY A01</span>
               <div id="bay-car-A01" class="text-xl sm:text-2xl py-2">🚗</div>
@@ -278,16 +278,6 @@
               <span class="text-[10px] sm:text-xs font-mono font-bold block mb-1">BAY A02</span>
               <div id="bay-car-A02" class="text-xl sm:text-2xl py-2">🚗</div>
               <span id="bay-status-A02" class="text-[9px] sm:text-[10px] font-mono font-bold uppercase">Memuat...</span>
-            </div>
-            <div id="bay-A03" class="p-2.5 sm:p-4 rounded-xl border-2 transition-all">
-              <span class="text-[10px] sm:text-xs font-mono font-bold block mb-1">BAY A03</span>
-              <div id="bay-car-A03" class="text-xl sm:text-2xl py-2">🚗</div>
-              <span id="bay-status-A03" class="text-[9px] sm:text-[10px] font-mono font-bold uppercase">Memuat...</span>
-            </div>
-            <div id="bay-A04" class="p-2.5 sm:p-4 rounded-xl border-2 transition-all">
-              <span class="text-[10px] sm:text-xs font-mono font-bold block mb-1">BAY A04</span>
-              <div id="bay-car-A04" class="text-xl sm:text-2xl py-2">🚗</div>
-              <span id="bay-status-A04" class="text-[9px] sm:text-[10px] font-mono font-bold uppercase">Memuat...</span>
             </div>
           </div>
         </div>
@@ -318,7 +308,7 @@
           </div>
           <h3 class="text-base font-bold text-[#192A24] mb-2">Cek Slot & Pilih Jadwal</h3>
           <p class="text-xs text-[#5C6F67] leading-relaxed">
-            Periksa ketersediaan slot A01–A04 secara real-time. Pilih rentang jam parkir yang diinginkan dengan tarif transparan Rp 5.000 / jam. Sistem otomatis memvalidasi konflik double booking.
+            Periksa ketersediaan slot A01–A02 secara real-time. Pilih rentang jam parkir yang diinginkan dengan tarif transparan Rp 5.000 / jam. Sistem otomatis memvalidasi konflik double booking.
           </p>
         </div>
 
@@ -340,7 +330,7 @@
           </div>
           <h3 class="text-base font-bold text-[#192A24] mb-2">Sensor ESP32 & Validasi Kedatangan</h3>
           <p class="text-xs text-[#5C6F67] leading-relaxed">
-            Saat mobil masuk slot, sensor photodiode mendeteksi cahaya terhalang (&lt;2000 ADC), buzzer berbunyi, dan notifikasi konfirmasi kedatangan muncul otomatis di smartphone Anda.
+            Sensor ultrasonik dan proximity pada tiap slot memantau objek dan membantu mengklasifikasikannya. Hanya kode reservasi valid yang dimasukkan melalui keypad yang membuka servo gerbang.
           </p>
         </div>
 
@@ -357,7 +347,7 @@
         
         <div class="lg:col-span-6 space-y-4">
           <span class="text-xs font-mono uppercase tracking-widest text-emerald-400 font-bold block">Spesifikasi Arsitektur IoT</span>
-          <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight">Mikrokontroler ESP32 & Sensor Optik Presisi Tinggi</h2>
+          <h2 class="text-2xl sm:text-4xl font-extrabold tracking-tight">Mikrokontroler ESP32 & Gerbang Keypad</h2>
           <p class="text-xs sm:text-sm text-[#A2C7B8] leading-relaxed">
             Sistem dirancang dengan pemisahan tegas antara status fisik telemetri sensor dengan status jadwal reservasi database, mencegah miskomunikasi status bagi pengemudi.
           </p>
@@ -366,8 +356,8 @@
             <div class="flex items-start gap-3">
               <div class="w-5 h-5 rounded-full bg-emerald-900 border border-emerald-500 flex items-center justify-center text-emerald-300 font-bold text-[10px] flex-shrink-0 mt-0.5">✓</div>
               <div>
-                <strong class="text-white block font-semibold">Sensor Optik Photodiode (0–4095 ADC)</strong>
-                <span class="text-[#A2C7B8]">Threshold kalibrasi 2000 ADC. Nilai &lt; 2000 ADC menandakan slot terhalang mobil (Terisi).</span>
+                <strong class="text-white block font-semibold">2 Sensor Ultrasonik untuk Slot</strong>
+                <span class="text-[#A2C7B8]">Sensor A01 dan A02 mengukur jarak kendaraan dalam cm; ambang deteksi dapat dikalibrasi di dashboard.</span>
               </div>
             </div>
             <div class="flex items-start gap-3">
@@ -394,15 +384,12 @@
               <span class="text-[10px] text-slate-400">smart_parking.ino</span>
             </div>
             <div class="text-[#D1E0DA] space-y-1.5 overflow-x-auto text-[11px] leading-relaxed">
-              <p><span class="text-amber-400">#define</span> SENSOR_PIN_A01 <span class="text-emerald-400">34</span></p>
-              <p><span class="text-amber-400">#define</span> SENSOR_PIN_A02 <span class="text-emerald-400">35</span></p>
-              <p><span class="text-amber-400">#define</span> SENSOR_PIN_A03 <span class="text-emerald-400">32</span></p>
-              <p><span class="text-amber-400">#define</span> SENSOR_PIN_A04 <span class="text-emerald-400">33</span></p>
-              <p><span class="text-amber-400">#define</span> BUZZER_PIN <span class="text-emerald-400">25</span></p>
-              <p><span class="text-amber-400">#define</span> THRESHOLD_VAL <span class="text-emerald-400">2000</span> <span class="text-slate-400">// ADC Level</span></p>
-              <p class="pt-2 text-slate-400">// Physical LED Indikator Rule:</p>
-              <p class="text-rose-400">digitalWrite(LED_RED, sensorVal > THRESHOLD ? HIGH : LOW); // Kosong</p>
-              <p class="text-emerald-400">digitalWrite(LED_GREEN, sensorVal &lt;= THRESHOLD ? HIGH : LOW); // Terisi</p>
+              <p><span class="text-amber-400">#define</span> SLOT_A01_TRIG / ECHO <span class="text-emerald-400">32 / 34</span></p>
+              <p><span class="text-amber-400">#define</span> SLOT_A02_TRIG / ECHO <span class="text-emerald-400">33 / 35</span></p>
+              <p><span class="text-amber-400">#define</span> PROXIMITY_PINS <span class="text-emerald-400">25, 26</span></p>
+              <p><span class="text-amber-400">#define</span> KEYPAD_ROWS / COLS <span class="text-emerald-400">13,14,16,17 / 18,19,21,22</span></p>
+              <p><span class="text-amber-400">#define</span> SERVO / BUZZER <span class="text-emerald-400">27 / 23</span></p>
+              <p class="pt-2 text-slate-400">// Keypad opens servo only for a valid one-time code and detected vehicle.</p>
             </div>
           </div>
         </div>
@@ -453,8 +440,8 @@
           <span id="detail-physical-status" class="font-bold">Memuat...</span>
         </div>
         <div class="flex items-center justify-between">
-          <span class="text-[#5C6F67]">Nilai ADC Sensor:</span>
-          <span id="detail-adc-val" class="font-mono font-bold text-slate-800">3200 ADC</span>
+          <span class="text-[#5C6F67]">Jarak Sensor:</span>
+          <span id="detail-adc-val" class="font-mono font-bold text-slate-800">320 cm</span>
         </div>
         <div class="flex items-center justify-between">
           <span class="text-[#5C6F67]">Terakhir Dideteksi:</span>
@@ -490,7 +477,7 @@
         <div class="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></div>
         <div>
           <h3 class="font-bold text-sm">ESP32 Hardware Simulator</h3>
-          <span class="text-[10px] text-[#A2C7B8] font-mono">Baud 115200 • ADC Telemetry Injector</span>
+          <span class="text-[10px] text-[#A2C7B8] font-mono">Baud 115200 • Ultrasonic Distance Telemetry</span>
         </div>
       </div>
       <button type="button" onclick="document.getElementById('modal-hardware-sim').close()" class="text-white/70 hover:text-white p-1 rounded-lg">
@@ -501,7 +488,7 @@
     <div class="p-6 bg-white space-y-5 text-xs text-[#192A24]">
       <div>
         <span class="font-bold text-xs block mb-1 text-[#0F382C]">Simulasi Kehadiran Kendaraan (Mobil Masuk/Keluar)</span>
-        <p class="text-[11px] text-[#5C6F67]">Ubah status sensor optik photodiode pada masing-masing slot untuk menguji pembaruan real-time dan audio buzzer.</p>
+        <p class="text-[11px] text-[#5C6F67]">Ubah status simulasi slot untuk menguji pembaruan real-time dan audio buzzer.</p>
       </div>
 
       <div class="grid grid-cols-2 gap-3" id="sim-slots-container">
@@ -609,6 +596,11 @@
         // Physical sensor state
         const isOccupied = slot.is_occupied;
         const isOffline = slot.physical_status === 'unknown';
+        const objectTypeLabel = {
+          vehicle: 'Mobil terdeteksi',
+          person: 'Manusia terdeteksi',
+          none: 'Tidak ada objek'
+        }[slot.object_type] || (isOccupied ? 'Mobil terdeteksi' : 'Tidak ada objek');
 
         // Check active reservation
         const activeRes = store.getActiveReservationForSlot(slot.id);
@@ -701,13 +693,13 @@
               <!-- Sensor Metrics Telemetry -->
               <div class="py-4 space-y-2.5 text-xs">
                 <div class="flex items-center justify-between">
-                  <span class="text-[#5C6F67]">Nilai Sensor (ADC):</span>
-                  <span class="font-mono font-bold text-slate-800">${slot.sensor_value} ADC</span>
+                  <span class="text-[#5C6F67]">Jarak Sensor:</span>
+                  <span class="font-mono font-bold text-slate-800">${Number(slot.sensor_value) < 0 ? 'Tidak ada echo' : `${slot.sensor_value} cm`}</span>
                 </div>
                 <div class="flex items-center justify-between">
-                  <span class="text-[#5C6F67]">Kondisi Sensor:</span>
-                  <span class="font-mono font-semibold ${slot.sensor_value < 2000 ? 'text-emerald-700' : 'text-slate-600'}">
-                    ${slot.sensor_value < 2000 ? 'Cahaya Terhalang' : 'Terkena Cahaya'}
+                  <span class="text-[#5C6F67]">Klasifikasi Objek:</span>
+                  <span class="font-mono font-semibold ${slot.object_type === 'person' ? 'text-amber-700' : slot.is_occupied ? 'text-emerald-700' : 'text-slate-600'}">
+                    ${objectTypeLabel}
                   </span>
                 </div>
                 <div class="flex items-center justify-between">
@@ -794,7 +786,7 @@
         statusEl.innerHTML = '<span class="text-rose-700 font-bold">🔴 KOSONG (TERSEDIA)</span>';
       }
       
-      document.getElementById('detail-adc-val').textContent = `${slot.sensor_value} ADC (Threshold: 2000)`;
+      document.getElementById('detail-adc-val').textContent = `${Number(slot.sensor_value) < 0 ? 'Tidak ada echo' : `${slot.sensor_value} cm`} (Batas: ${store.data.settings.sensor_threshold} cm)`;
       document.getElementById('detail-detected-time').textContent = new Date(slot.last_detected_at).toLocaleTimeString('id-ID');
 
       // Schedule list
